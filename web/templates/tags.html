@@ -1,0 +1,42 @@
+{{define "content"}}
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">New Tag</h2>
+  </div>
+  <form method="POST" action="/tags" style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:flex-end;">
+    <div class="field" style="flex:1; min-width:200px;">
+      <label for="nt-name">Tag Name</label>
+      <input id="nt-name" name="name" type="text" placeholder="e.g. vacation" required>
+    </div>
+    <button type="submit" class="btn btn-primary">+ Add Tag</button>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">All Tags</h2>
+    <span class="card-subtitle">Only unused tags can be deleted</span>
+  </div>
+  {{if .Tags}}
+    <div class="tag-list">
+      {{range .Tags}}
+        <div class="tag-row">
+          <div>
+            <strong>#{{.Name}}</strong>
+            <span class="text-muted" style="font-size:0.85rem; margin-left:0.5rem;">{{.TransactionCount}} transaction(s)</span>
+          </div>
+          {{if eq .TransactionCount 0}}
+            <form method="POST" action="/tags/{{.ID}}/delete">
+              <button type="submit" class="btn btn-danger-ghost">Delete</button>
+            </form>
+          {{else}}
+            <span class="text-muted" style="font-size:0.8rem;">In use</span>
+          {{end}}
+        </div>
+      {{end}}
+    </div>
+  {{else}}
+    <div class="empty-state">No tags created yet.</div>
+  {{end}}
+</section>
+{{end}}

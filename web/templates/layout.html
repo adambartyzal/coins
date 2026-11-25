@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>{{.Title}} — Coins</title>
+	<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+	<header class="topbar">
+		<div class="container topbar-inner">
+			<a href="/" class="brand">
+				<span class="brand-icon" aria-hidden="true">🪙</span>
+				<span class="brand-name">Coins</span>
+			</a>
+			<nav class="nav" aria-label="Main navigation">
+				<a href="/" class="nav-link{{if eq .ActiveNav "overview"}} active{{end}}">Overview</a>
+				<a href="/transactions" class="nav-link{{if eq .ActiveNav "transactions"}} active{{end}}">Transactions</a>
+				<a href="/categories" class="nav-link{{if eq .ActiveNav "categories"}} active{{end}}">Categories &amp; Budgets</a>
+				<a href="/tags" class="nav-link{{if eq .ActiveNav "tags"}} active{{end}}">Tags</a>
+			</nav>
+		</div>
+	</header>
+
+	<main class="container main-content">
+		{{if .Flash}}
+		<div class="flash flash-{{.Flash.Kind}}" role="status">
+			{{.Flash.Text}}
+		</div>
+		{{end}}
+
+		{{block "content" .Data}}{{end}}
+	</main>
+</body>
+</html>

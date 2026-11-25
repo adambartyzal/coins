@@ -1,0 +1,79 @@
+{{define "content"}}
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">Filter Transactions</h2>
+    <span class="card-subtitle">{{.TotalCount}} shown</span>
+  </div>
+  <form method="GET" action="/transactions" class="quick-form">
+    <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));">
+      <div class="field">
+        <label for="f-month">Month</label>
+        <input id="f-month" name="month" type="month" value="{{.FilterMonth}}">
+      </div>
+      <div class="field">
+        <label for="f-category">Category</label>
+        <select id="f-category" name="category">
+          <option value="">All categories</option>
+          {{range .Categories}}
+            <option value="{{.ID}}"{{if eq .ID $.FilterCategoryID}} selected{{end}}>{{.Icon}} {{.Name}}</option>
+          {{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-tag">Tag</label>
+        <select id="f-tag" name="tag">
+          <option value="">All tags</option>
+          {{range .Tags}}
+            <option value="{{.ID}}"{{if eq .ID $.FilterTagID}} selected{{end}}>#{{.Name}}</option>
+          {{end}}
+        </select>
+      </div>
+      <div class="field" style="justify-content: flex-end;">
+        <div style="display:flex; gap:0.5rem;">
+          <button type="submit" class="btn btn-primary">Filter</button>
+          <a href="/transactions" class="btn btn-secondary">Reset</a>
+        </div>
+      </div>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">Transactions</h2>
+  </div>
+  {{if .Groups}}
+    {{range .Groups}}
+      <div class="tx-group">
+        <h3 class="tx-date-heading">{{.DateLabel}}</h3>
+        {{range .Transactions}}
+          <div class="tx-row">
+            <div class="tx-left">
+              <span class="cat-badge" style="{{printf "background:%s" .CategoryColor | css}}">{{.CategoryIcon}}</span>
+              <div class="tx-info">
+                <div class="tx-title">{{.CategoryName}}</div>
+                {{if .Note}}<div class="tx-note">{{.Note}}</div>{{end}}
+                {{if .Tags}}
+                  <div class="tx-tags">
+                    {{range .Tags}}<span class="tag-badge">#{{.Name}}</span>{{end}}
+                  </div>
+                {{end}}
+              </div>
+            </div>
+            <div class="tx-right">
+              <span class="tx-amount{{if eq .Type "income"}} text-income{{else}} text-expense{{end}}">
+                {{if eq .Type "income"}}+{{else}}-{{end}}{{formatMoney .Amount}}
+              </span>
+              <form method="POST" action="/transactions/{{.ID}}/delete">
+                <button type="submit" class="btn btn-danger-ghost">Delete</button>
+              </form>
+            </div>
+          </div>
+        {{end}}
+      </div>
+    {{end}}
+  {{else}}
+    <div class="empty-state">No transactions match the selected filters.</div>
+  {{end}}
+</section>
+{{end}}

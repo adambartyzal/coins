@@ -1,0 +1,525 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// --- Categories ---
+
+// ListCategories returns all categories, optionally filtered by type ("expense" or "income").
+func (s *Store) ListCategories(ctx context.Context, catType string) ([]Category, error) {
+	query := `SELECT id, name, type, color, icon, monthly_budget FROM categories`
+	var args []any
+	if catType != "" {
+		query += ` WHERE type = ?`
+		args = append(args, catType)
+	}
+	query += ` ORDER BY type ASC, name ASC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list categories: %w", err)
+	}
+	defer rows.Close()
+
+	var categories []Category
+	for rows.Next() {
+		var c Category
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.Color, &c.Icon, &c.MonthlyBudget); err != nil {
+			return nil, fmt.Errorf("scan category: %w", err)
+		}
+		categories = append(categories, c)
+	}
+	return categories, rows.Err()
+}
+
+// GetCategory retrieves a single category by ID.
+func (s *Store) GetCategory(ctx context.Context, id int64) (Category, error) {
+	var c Category
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, name, type, color, icon, monthly_budget FROM categories WHERE id = ?`,
+		id,
+	).Scan(&c.ID, &c.Name, &c.Type, &c.Color, &c.Icon, &c.MonthlyBudget)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Category{}, ErrNotFound
+	}
+	if err != nil {
+		return Category{}, fmt.Errorf("get category: %w", err)
+	}
+	return c, nil
+}
+
+// CreateCategory inserts a new category and returns its ID.
+func (s *Store) CreateCategory(ctx context.Context, c Category) (int64, error) {
+	res, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO categories (name, type, color, icon, monthly_budget) VALUES (?, ?, ?, ?, ?)`,
+		strings.TrimSpace(c.Name), c.Type, c.Color, strings.TrimSpace(c.Icon), c.MonthlyBudget,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("create category: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// UpdateCategory updates an existing category's editable fields.
+func (s *Store) UpdateCategory(ctx context.Context, c Category) error {
+	res, err := s.db.ExecContext(
+		ctx,
+		`UPDATE categories SET name = ?, color = ?, icon = ?, monthly_budget = ? WHERE id = ?`,
+		strings.TrimSpace(c.Name), c.Color, strings.TrimSpace(c.Icon), c.MonthlyBudget, c.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("update category: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteCategory deletes a category if it has no associated transactions.
+func (s *Store) DeleteCategory(ctx context.Context, id int64) error {
+	var txCount int
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM transactions WHERE category_id = ?`,
+		id,
+	).Scan(&txCount); err != nil {
+		return fmt.Errorf("check category usage: %w", err)
+	}
+	if txCount > 0 {
+		return ErrCategoryInUse
+	}
+
+	res, err := s.db.ExecContext(ctx, `DELETE FROM categories WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete category: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Tags ---
+
+// ListTags returns all tags ordered by name along with their transaction counts.
+func (s *Store) ListTags(ctx context.Context) ([]Tag, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT t.id, t.name, COUNT(tt.transaction_id) AS tx_count
+		FROM tags t
+		LEFT JOIN transaction_tags tt ON tt.tag_id = t.id
+		GROUP BY t.id, t.name
+		ORDER BY t.name ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list tags: %w", err)
+	}
+	defer rows.Close()
+
+	var tags []Tag
+	for rows.Next() {
+		var t Tag
+		if err := rows.Scan(&t.ID, &t.Name, &t.TransactionCount); err != nil {
+			return nil, fmt.Errorf("scan tag: %w", err)
+		}
+		tags = append(tags, t)
+	}
+	return tags, rows.Err()
+}
+
+// CreateTag creates a new unique tag and returns its ID.
+func (s *Store) CreateTag(ctx context.Context, name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO tags (name) VALUES (?)`, name)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return 0, ErrDuplicateTag
+		}
+		return 0, fmt.Errorf("create tag: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// DeleteTag deletes a tag only if it is not assigned to any transactions.
+func (s *Store) DeleteTag(ctx context.Context, id int64) error {
+	var count int
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM transaction_tags WHERE tag_id = ?`,
+		id,
+	).Scan(&count); err != nil {
+		return fmt.Errorf("check tag usage: %w", err)
+	}
+	if count > 0 {
+		return ErrTagInUse
+	}
+
+	res, err := s.db.ExecContext(ctx, `DELETE FROM tags WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete tag: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Transactions ---
+
+// ListTransactions returns transactions matching the filter, ordered newest first,
+// with category details and assigned tags populated.
+func (s *Store) ListTransactions(ctx context.Context, f TransactionFilter) ([]Transaction, error) {
+	var where []string
+	var args []any
+
+	if f.CategoryID > 0 {
+		where = append(where, "tr.category_id = ?")
+		args = append(args, f.CategoryID)
+	}
+	if f.TagID > 0 {
+		where = append(where, "EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = tr.id AND tt.tag_id = ?)")
+		args = append(args, f.TagID)
+	}
+	if f.Month != "" {
+		where = append(where, "substr(tr.date, 1, 7) = ?")
+		args = append(args, f.Month)
+	}
+	if f.StartDate != "" {
+		where = append(where, "tr.date >= ?")
+		args = append(args, f.StartDate)
+	}
+	if f.EndDate != "" {
+		where = append(where, "tr.date <= ?")
+		args = append(args, f.EndDate)
+	}
+	if f.Type != "" {
+		where = append(where, "tr.type = ?")
+		args = append(args, f.Type)
+	}
+
+	query := `
+		SELECT tr.id, tr.amount, tr.type, tr.category_id, tr.date, tr.note, tr.created_at,
+		       c.name, c.color, c.icon
+		FROM transactions tr
+		JOIN categories c ON c.id = tr.category_id
+	`
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY tr.date DESC, tr.id DESC"
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list transactions: %w", err)
+	}
+	defer rows.Close()
+
+	var txs []Transaction
+	var txIDs []int64
+	for rows.Next() {
+		var tr Transaction
+		var createdAtRaw string
+		if err := rows.Scan(
+			&tr.ID, &tr.Amount, &tr.Type, &tr.CategoryID, &tr.Date, &tr.Note, &createdAtRaw,
+			&tr.CategoryName, &tr.CategoryColor, &tr.CategoryIcon,
+		); err != nil {
+			return nil, fmt.Errorf("scan transaction: %w", err)
+		}
+		tr.CreatedAt = parseSQLiteTime(createdAtRaw)
+		txs = append(txs, tr)
+		txIDs = append(txIDs, tr.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if len(txIDs) == 0 {
+		return txs, nil
+	}
+
+	tagMap, err := s.loadTagsForTransactions(ctx, txIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range txs {
+		txs[i].Tags = tagMap[txs[i].ID]
+	}
+
+	return txs, nil
+}
+
+func (s *Store) loadTagsForTransactions(ctx context.Context, txIDs []int64) (map[int64][]Tag, error) {
+	placeholders := make([]string, len(txIDs))
+	args := make([]any, len(txIDs))
+	for i, id := range txIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+
+	query := fmt.Sprintf(`
+		SELECT tt.transaction_id, t.id, t.name
+		FROM transaction_tags tt
+		JOIN tags t ON t.id = tt.tag_id
+		WHERE tt.transaction_id IN (%s)
+		ORDER BY t.name ASC
+	`, strings.Join(placeholders, ","))
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("load transaction tags: %w", err)
+	}
+	defer rows.Close()
+
+	result := make(map[int64][]Tag, len(txIDs))
+	for rows.Next() {
+		var txID int64
+		var tag Tag
+		if err := rows.Scan(&txID, &tag.ID, &tag.Name); err != nil {
+			return nil, fmt.Errorf("scan transaction tag: %w", err)
+		}
+		result[txID] = append(result[txID], tag)
+	}
+	return result, rows.Err()
+}
+
+// CreateTransaction inserts a transaction and links the given tag IDs atomically.
+func (s *Store) CreateTransaction(ctx context.Context, t Transaction, tagIDs []int64) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin create transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	res, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO transactions (amount, type, category_id, date, note) VALUES (?, ?, ?, ?, ?)`,
+		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("insert transaction: %w", err)
+	}
+	txID, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("get transaction id: %w", err)
+	}
+
+	seen := make(map[int64]struct{}, len(tagIDs))
+	for _, tagID := range tagIDs {
+		if tagID <= 0 {
+			continue
+		}
+		if _, dup := seen[tagID]; dup {
+			continue
+		}
+		seen[tagID] = struct{}{}
+		if _, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)`,
+			txID, tagID,
+		); err != nil {
+			return 0, fmt.Errorf("insert transaction tag: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit create transaction: %w", err)
+	}
+	return txID, nil
+}
+
+// DeleteTransaction deletes a transaction (and cascades to transaction_tags).
+func (s *Store) DeleteTransaction(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM transactions WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete transaction: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Chart & Dashboard Aggregations ---
+
+// GetPeriodSummary returns total income, total expenses, and net balance for [startDate, endDate].
+func (s *Store) GetPeriodSummary(ctx context.Context, startDate, endDate string) (PeriodSummary, error) {
+	var summary PeriodSummary
+	err := s.db.QueryRowContext(ctx, `
+		SELECT
+			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)
+		FROM transactions
+		WHERE date >= ? AND date <= ?
+	`, startDate, endDate).Scan(&summary.TotalIncome, &summary.TotalExpense)
+	if err != nil {
+		return PeriodSummary{}, fmt.Errorf("get period summary: %w", err)
+	}
+	summary.NetBalance = summary.TotalIncome - summary.TotalExpense
+	return summary, nil
+}
+
+// GetExpenseBreakdownByCategory returns expense totals grouped by category for [startDate, endDate].
+func (s *Store) GetExpenseBreakdownByCategory(ctx context.Context, startDate, endDate string) ([]CategoryBreakdown, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, c.name, c.color, c.icon, SUM(tr.amount) AS total
+		FROM transactions tr
+		JOIN categories c ON c.id = tr.category_id
+		WHERE tr.type = 'expense' AND tr.date >= ? AND tr.date <= ?
+		GROUP BY c.id, c.name, c.color, c.icon
+		ORDER BY total DESC, c.name ASC
+	`, startDate, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("get expense breakdown: %w", err)
+	}
+	defer rows.Close()
+
+	var items []CategoryBreakdown
+	var grandTotal int64
+	for rows.Next() {
+		var b CategoryBreakdown
+		if err := rows.Scan(&b.CategoryID, &b.CategoryName, &b.CategoryColor, &b.CategoryIcon, &b.Total); err != nil {
+			return nil, fmt.Errorf("scan expense breakdown: %w", err)
+		}
+		grandTotal += b.Total
+		items = append(items, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if grandTotal > 0 {
+		for i := range items {
+			items[i].Percentage = float64(items[i].Total) * 100.0 / float64(grandTotal)
+		}
+	}
+	return items, nil
+}
+
+// GetExpensesByDay returns daily expense totals (key = YYYY-MM-DD) within [startDate, endDate].
+func (s *Store) GetExpensesByDay(ctx context.Context, startDate, endDate string) ([]TimeSeriesPoint, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT date, SUM(amount)
+		FROM transactions
+		WHERE type = 'expense' AND date >= ? AND date <= ?
+		GROUP BY date
+		ORDER BY date ASC
+	`, startDate, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("get expenses by day: %w", err)
+	}
+	defer rows.Close()
+
+	var points []TimeSeriesPoint
+	for rows.Next() {
+		var p TimeSeriesPoint
+		if err := rows.Scan(&p.Key, &p.Total); err != nil {
+			return nil, fmt.Errorf("scan daily expense: %w", err)
+		}
+		points = append(points, p)
+	}
+	return points, rows.Err()
+}
+
+// GetExpensesByMonth returns monthly expense totals (key = YYYY-MM) within [startDate, endDate].
+func (s *Store) GetExpensesByMonth(ctx context.Context, startDate, endDate string) ([]TimeSeriesPoint, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT substr(date, 1, 7) AS ym, SUM(amount)
+		FROM transactions
+		WHERE type = 'expense' AND date >= ? AND date <= ?
+		GROUP BY ym
+		ORDER BY ym ASC
+	`, startDate, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("get expenses by month: %w", err)
+	}
+	defer rows.Close()
+
+	var points []TimeSeriesPoint
+	for rows.Next() {
+		var p TimeSeriesPoint
+		if err := rows.Scan(&p.Key, &p.Total); err != nil {
+			return nil, fmt.Errorf("scan monthly expense: %w", err)
+		}
+		points = append(points, p)
+	}
+	return points, rows.Err()
+}
+
+// GetBudgetStatuses returns monthly budget progress for all categories with monthly_budget > 0
+// for the given YYYY-MM month.
+func (s *Store) GetBudgetStatuses(ctx context.Context, month string) ([]BudgetStatus, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT
+			c.id,
+			c.name,
+			c.color,
+			c.icon,
+			c.monthly_budget,
+			COALESCE(SUM(CASE WHEN tr.type = 'expense' AND substr(tr.date, 1, 7) = ? THEN tr.amount ELSE 0 END), 0) AS spent
+		FROM categories c
+		LEFT JOIN transactions tr ON tr.category_id = c.id
+		WHERE c.monthly_budget > 0
+		GROUP BY c.id, c.name, c.color, c.icon, c.monthly_budget
+		ORDER BY c.name ASC
+	`, month)
+	if err != nil {
+		return nil, fmt.Errorf("get budget statuses: %w", err)
+	}
+	defer rows.Close()
+
+	var statuses []BudgetStatus
+	for rows.Next() {
+		var bs BudgetStatus
+		if err := rows.Scan(
+			&bs.CategoryID, &bs.CategoryName, &bs.CategoryColor, &bs.CategoryIcon,
+			&bs.MonthlyBudget, &bs.Spent,
+		); err != nil {
+			return nil, fmt.Errorf("scan budget status: %w", err)
+		}
+		if bs.MonthlyBudget > 0 {
+			bs.Percentage = float64(bs.Spent) * 100.0 / float64(bs.MonthlyBudget)
+		}
+		statuses = append(statuses, bs)
+	}
+	return statuses, rows.Err()
+}
+
+func parseSQLiteTime(raw string) time.Time {
+	layouts := []string{
+		time.RFC3339,
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04:05Z",
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}

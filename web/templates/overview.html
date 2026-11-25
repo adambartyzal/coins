@@ -1,0 +1,196 @@
+{{define "content"}}
+<section class="card quick-entry">
+	<details open>
+		<summary class="quick-entry-summary">
+			<span class="card-title">Quick Transaction</span>
+			<span class="quick-entry-hint">Toggle form</span>
+		</summary>
+		<form method="POST" action="/transactions" class="quick-form">
+			<input type="hidden" name="redirect" value="{{.CurrentURL}}">
+
+			<div class="quick-form-grid">
+				<div class="field">
+					<span class="field-label">Type</span>
+					<div class="type-toggle">
+						<input type="radio" id="tx-type-expense" name="type" value="expense" checked>
+						<label for="tx-type-expense" class="type-pill type-pill-expense">Expense</label>
+						<input type="radio" id="tx-type-income" name="type" value="income">
+						<label for="tx-type-income" class="type-pill type-pill-income">Income</label>
+					</div>
+				</div>
+
+				<div class="field">
+					<label for="tx-amount" class="field-label">Amount</label>
+					<input type="number" id="tx-amount" name="amount" step="0.01" min="0.01" placeholder="0.00" required>
+				</div>
+
+				<div class="field">
+					<label for="tx-category" class="field-label">Category</label>
+					<select id="tx-category" name="category_id" required>
+						<optgroup label="Expenses">
+							{{range .ExpenseCategories}}
+							<option value="{{.ID}}">{{.Icon}} {{.Name}}</option>
+							{{end}}
+						</optgroup>
+						<optgroup label="Income">
+							{{range .IncomeCategories}}
+							<option value="{{.ID}}">{{.Icon}} {{.Name}}</option>
+							{{end}}
+						</optgroup>
+					</select>
+				</div>
+
+				<div class="field">
+					<label for="tx-date" class="field-label">Date</label>
+					<input type="date" id="tx-date" name="date" value="{{.Today}}" required>
+				</div>
+
+				<div class="field field-note">
+					<label for="tx-note" class="field-label">Note</label>
+					<input type="text" id="tx-note" name="note" placeholder="Coffee, groceries, salary...">
+				</div>
+			</div>
+
+			<div class="quick-form-footer">
+				<div class="tag-picker">
+					<span class="field-label">Tags</span>
+					<div class="tag-pills">
+						{{range .Tags}}
+						<input type="checkbox" class="tag-checkbox" id="quick-tag-{{.ID}}" name="tag_ids" value="{{.ID}}">
+						<label for="quick-tag-{{.ID}}" class="tag-pill">#{{.Name}}</label>
+						{{end}}
+					</div>
+				</div>
+				<button type="submit" class="btn btn-primary">Add Transaction</button>
+			</div>
+		</form>
+	</details>
+</section>
+
+<section class="period-bar">
+	<div class="period-tabs" role="tablist" aria-label="Period granularity">
+		<a href="{{.WeekURL}}" class="period-tab{{if eq .Period "week"}} active{{end}}">Week</a>
+		<a href="{{.MonthURL}}" class="period-tab{{if eq .Period "month"}} active{{end}}">Month</a>
+		<a href="{{.YearURL}}" class="period-tab{{if eq .Period "year"}} active{{end}}">Year</a>
+	</div>
+
+	<div class="period-stepper">
+		<a href="{{.PrevURL}}" class="btn btn-ghost" aria-label="Previous period">&lsaquo; Previous</a>
+		<h1 class="period-label">{{.PeriodLabel}}</h1>
+		<a href="{{.NextURL}}" class="btn btn-ghost" aria-label="Next period">Next &rsaquo;</a>
+		<a href="{{.TodayURL}}" class="btn btn-subtle">Today</a>
+	</div>
+</section>
+
+<section class="summary-grid">
+	<div class="card summary-card summary-income">
+		<span class="summary-label">Total Income</span>
+		<strong class="summary-value text-income">{{formatSignedMoney .Summary.TotalIncome}}</strong>
+	</div>
+	<div class="card summary-card summary-expense">
+		<span class="summary-label">Total Expenses</span>
+		<strong class="summary-value text-expense">{{if gt .Summary.TotalExpense 0}}-{{end}}{{formatMoney .Summary.TotalExpense}}</strong>
+	</div>
+	<div class="card summary-card summary-balance">
+		<span class="summary-label">Net Balance</span>
+		<strong class="summary-value {{if ge .Summary.NetBalance 0}}text-income{{else}}text-expense{{end}}">{{formatSignedMoney .Summary.NetBalance}}</strong>
+	</div>
+</section>
+
+<section class="charts-grid">
+	<div class="card chart-card">
+		<div class="card-header">
+			<h2 class="card-title">Expenses by Category</h2>
+		</div>
+
+		{{if .Breakdown}}
+		<div class="donut-layout">
+			<div class="donut-chart" style="background: {{.DonutGradient}};" role="img" aria-label="Expense breakdown donut chart">
+				<div class="donut-hole">
+					<span class="donut-hole-label">Total</span>
+					<strong class="donut-hole-value">{{formatMoney .Summary.TotalExpense}}</strong>
+				</div>
+			</div>
+
+			<ul class="donut-legend">
+				{{range .Breakdown}}
+				<li class="legend-item">
+					<span class="legend-swatch" style="background-color: {{.CategoryColor}};"></span>
+					<span class="legend-name">{{.CategoryIcon}} {{.CategoryName}}</span>
+					<span class="legend-meta">
+						<strong>{{formatMoney .Total}}</strong>
+						<span class="legend-pct">{{formatPct .Percentage}}</span>
+					</span>
+				</li>
+				{{end}}
+			</ul>
+		</div>
+		{{else}}
+		<div class="donut-layout">
+			<div class="donut-chart" style="background: {{.DonutGradient}};">
+				<div class="donut-hole">
+					<span class="donut-hole-label">Total</span>
+					<strong class="donut-hole-value">$0.00</strong>
+				</div>
+			</div>
+			<p class="empty-state">No expenses recorded in this period.</p>
+		</div>
+		{{end}}
+	</div>
+
+	<div class="card chart-card">
+		<div class="card-header">
+			<h2 class="card-title">{{.BarChartTitle}}</h2>
+			{{if gt .BarMaxAmount 0}}
+			<span class="card-subtitle">Peak: {{formatMoney .BarMaxAmount}}</span>
+			{{end}}
+		</div>
+
+		<div class="bar-chart{{if .BarCompact}} bar-chart-compact{{end}}" role="img" aria-label="{{.BarChartTitle}}">
+			{{range .Bars}}
+			<div class="bar-col" title="{{.Tooltip}}">
+				<div class="bar-track">
+					<div class="bar-fill{{if .HasValue}} bar-nonzero{{end}}" style="height: {{printf "%.2f" .HeightPercent}}%;">
+						{{if .HasValue}}
+						<span class="bar-tooltip">{{.FormattedAmount}}</span>
+						{{end}}
+					</div>
+				</div>
+				<span class="bar-label">{{.Label}}</span>
+			</div>
+			{{end}}
+		</div>
+	</div>
+</section>
+
+<section class="card budgets-card">
+	<div class="card-header">
+		<h2 class="card-title">Monthly Budgets</h2>
+		<span class="card-subtitle">{{.BudgetMonthLabel}}</span>
+	</div>
+
+	{{if .Budgets}}
+	<div class="budget-list">
+		{{range .Budgets}}
+		<div class="budget-item">
+			<div class="budget-row">
+				<span class="budget-name">
+					<span class="budget-dot" style="background-color: {{.CategoryColor}};"></span>
+					{{.CategoryIcon}} {{.CategoryName}}
+				</span>
+				<span class="budget-stats">
+					<span class="budget-amounts">Spent <strong>{{formatMoney .Spent}}</strong> / Limit {{formatMoney .MonthlyBudget}}</span>
+					<span class="budget-badge budget-badge-{{.Status}}">{{formatPct .Percentage}}</span>
+				</span>
+			</div>
+			<div class="budget-track" title="{{.CategoryName}}: Spent {{formatMoney .Spent}} of {{formatMoney .MonthlyBudget}} ({{formatPct .Percentage}})">
+				<div class="budget-fill budget-fill-{{.Status}}" style="width: {{printf "%.1f" .BarPercent}}%;"></div>
+			</div>
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	<p class="empty-state">No monthly budgets configured yet. Set limits in <a href="/categories">Categories &amp; Budgets</a>.</p>
+	{{end}}
+</section>
+{{end}}

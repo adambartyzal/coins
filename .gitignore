@@ -1,0 +1,13 @@
+# Compiled binary
+/coins
+
+# Local SQLite database files
+*.db
+*.db-shm
+*.db-wal
+
+# Local agent instructions
+AGENTS.md
+
+# OS / editor
+.DS_Store

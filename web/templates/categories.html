@@ -1,0 +1,83 @@
+{{define "content"}}
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">New Category</h2>
+  </div>
+  <form method="POST" action="/categories" class="quick-form">
+    <div class="form-grid">
+      <div class="field">
+        <label for="nc-icon">Icon</label>
+        <input id="nc-icon" name="icon" type="text" placeholder="🍔" maxlength="8">
+      </div>
+      <div class="field">
+        <label for="nc-color">Color</label>
+        <input id="nc-color" name="color" type="color" value="#3498db">
+      </div>
+      <div class="field">
+        <label for="nc-name">Name</label>
+        <input id="nc-name" name="name" type="text" placeholder="Category name" required>
+      </div>
+      <div class="field">
+        <label for="nc-type">Type</label>
+        <select id="nc-type" name="type">
+          <option value="expense" selected>Expense</option>
+          <option value="income">Income</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="nc-budget">Monthly Budget ($)</label>
+        <input id="nc-budget" name="monthly_budget" type="number" step="0.01" min="0" value="0">
+      </div>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary">+ Add Category</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">Expense Categories &amp; Monthly Budgets</h2>
+    <span class="card-subtitle">Set budget to 0 for no limit</span>
+  </div>
+  <div class="cat-list">
+    {{range .ExpenseCategories}}
+      <div class="cat-edit-row">
+        <form id="cat-form-{{.ID}}" method="POST" action="/categories/{{.ID}}/update" style="display:contents;">
+          <input name="icon" type="text" value="{{.Icon}}" aria-label="Icon" maxlength="8">
+          <input name="color" type="color" value="{{.Color}}" aria-label="Color">
+          <input name="name" type="text" value="{{.Name}}" aria-label="Name" required>
+          <input name="monthly_budget" type="number" step="0.01" min="0" value="{{formatInputMoney .MonthlyBudget}}" aria-label="Monthly budget">
+          <button type="submit" class="btn btn-secondary">Save</button>
+        </form>
+        <form method="POST" action="/categories/{{.ID}}/delete">
+          <button type="submit" class="btn btn-danger-ghost">Delete</button>
+        </form>
+      </div>
+    {{end}}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">Income Categories</h2>
+  </div>
+  <div class="cat-list">
+    {{range .IncomeCategories}}
+      <div class="cat-edit-row">
+        <form method="POST" action="/categories/{{.ID}}/update" style="display:contents;">
+          <input name="icon" type="text" value="{{.Icon}}" aria-label="Icon" maxlength="8">
+          <input name="color" type="color" value="{{.Color}}" aria-label="Color">
+          <input name="name" type="text" value="{{.Name}}" aria-label="Name" required>
+          <input name="monthly_budget" type="hidden" value="0">
+          <span class="text-muted" style="font-size:0.85rem;">Income</span>
+          <button type="submit" class="btn btn-secondary">Save</button>
+        </form>
+        <form method="POST" action="/categories/{{.ID}}/delete">
+          <button type="submit" class="btn btn-danger-ghost">Delete</button>
+        </form>
+      </div>
+    {{end}}
+  </div>
+</section>
+{{end}}
