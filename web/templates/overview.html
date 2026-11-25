@@ -1,16 +1,19 @@
 {{define "content"}}
 <section class="period-bar">
-	<div class="period-tabs" role="tablist" aria-label="Period granularity">
-		<a href="{{.WeekURL}}" class="period-tab{{if eq .Period "week"}} active{{end}}">Week</a>
-		<a href="{{.MonthURL}}" class="period-tab{{if eq .Period "month"}} active{{end}}">Month</a>
-		<a href="{{.YearURL}}" class="period-tab{{if eq .Period "year"}} active{{end}}">Year</a>
+	<div class="period-top">
+		<div class="period-spacer" aria-hidden="true"></div>
+		<div class="period-tabs" role="tablist" aria-label="Period granularity">
+			<a href="{{.WeekURL}}" class="period-tab{{if eq .Period "week"}} active{{end}}">Week</a>
+			<a href="{{.MonthURL}}" class="period-tab{{if eq .Period "month"}} active{{end}}">Month</a>
+			<a href="{{.YearURL}}" class="period-tab{{if eq .Period "year"}} active{{end}}">Year</a>
+		</div>
+		<a href="{{.TodayURL}}" class="btn btn-subtle period-today">Today</a>
 	</div>
 
 	<div class="period-stepper">
-		<a href="{{.PrevURL}}" class="btn btn-ghost" aria-label="Previous period">&lsaquo; Previous</a>
+		<a href="{{.PrevURL}}" class="btn btn-ghost step-btn" aria-label="Previous period">&lsaquo;<span class="step-text"> Previous</span></a>
 		<h1 class="period-label">{{.PeriodLabel}}</h1>
-		<a href="{{.NextURL}}" class="btn btn-ghost" aria-label="Next period">Next &rsaquo;</a>
-		<a href="{{.TodayURL}}" class="btn btn-subtle">Today</a>
+		<a href="{{.NextURL}}" class="btn btn-ghost step-btn" aria-label="Next period"><span class="step-text">Next </span>&rsaquo;</a>
 	</div>
 </section>
 
