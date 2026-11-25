@@ -1,0 +1,68 @@
+{{define "content"}}
+<section class="card">
+	<div class="card-header">
+		<h1 class="card-title">Add Transaction</h1>
+		<a href="/transactions" class="btn btn-ghost btn-sm">View All</a>
+	</div>
+
+	<form method="POST" action="/transactions" class="quick-form">
+		<input type="hidden" name="redirect" value="/add">
+
+		<div class="quick-form-grid">
+			<div class="field">
+				<span class="field-label">Type</span>
+				<div class="type-toggle">
+					<input type="radio" id="tx-type-expense" name="type" value="expense" checked>
+					<label for="tx-type-expense" class="type-pill type-pill-expense">Expense</label>
+					<input type="radio" id="tx-type-income" name="type" value="income">
+					<label for="tx-type-income" class="type-pill type-pill-income">Income</label>
+				</div>
+			</div>
+
+			<div class="field">
+				<label for="tx-amount" class="field-label">Amount</label>
+				<input type="number" id="tx-amount" name="amount" step="0.01" min="0.01" placeholder="0.00" required autofocus>
+			</div>
+
+			<div class="field">
+				<label for="tx-category" class="field-label">Category</label>
+				<select id="tx-category" name="category_id" required>
+					<optgroup label="Expenses">
+						{{range .ExpenseCategories}}
+						<option value="{{.ID}}">{{.Icon}} {{.Name}}</option>
+						{{end}}
+					</optgroup>
+					<optgroup label="Income">
+						{{range .IncomeCategories}}
+						<option value="{{.ID}}">{{.Icon}} {{.Name}}</option>
+						{{end}}
+					</optgroup>
+				</select>
+			</div>
+
+			<div class="field">
+				<label for="tx-date" class="field-label">Date</label>
+				<input type="date" id="tx-date" name="date" value="{{.Today}}" required>
+			</div>
+
+			<div class="field field-note">
+				<label for="tx-note" class="field-label">Note</label>
+				<input type="text" id="tx-note" name="note" placeholder="Coffee, groceries, salary...">
+			</div>
+		</div>
+
+		<div class="quick-form-footer">
+			<div class="tag-picker">
+				<span class="field-label">Tags</span>
+				<div class="tag-pills">
+					{{range .Tags}}
+					<input type="checkbox" class="tag-checkbox" id="add-tag-{{.ID}}" name="tag_ids" value="{{.ID}}">
+					<label for="add-tag-{{.ID}}" class="tag-pill">#{{.Name}}</label>
+					{{end}}
+				</div>
+			</div>
+			<button type="submit" class="btn btn-primary">Add Transaction</button>
+		</div>
+	</form>
+</section>
+{{end}}

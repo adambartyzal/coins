@@ -163,6 +163,46 @@ func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// TransactionNewView holds view data for GET /add.
+type TransactionNewView struct {
+	ExpenseCategories []db.Category
+	IncomeCategories  []db.Category
+	Tags              []db.Tag
+	Today             string
+}
+
+// HandleNewTransaction renders GET /add (dedicated quick transaction entry page).
+func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	expenseCats, err := h.store.ListCategories(ctx, db.TypeExpense)
+	if err != nil {
+		http.Error(w, "Failed to load expense categories: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	incomeCats, err := h.store.ListCategories(ctx, db.TypeIncome)
+	if err != nil {
+		http.Error(w, "Failed to load income categories: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	tags, err := h.store.ListTags(ctx)
+	if err != nil {
+		http.Error(w, "Failed to load tags: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	h.render(w, r, "transaction_new.html", PageData{
+		Title:     "Add Transaction",
+		ActiveNav: "add",
+		Data: TransactionNewView{
+			ExpenseCategories: expenseCats,
+			IncomeCategories:  incomeCats,
+			Tags:              tags,
+			Today:             todayISO(),
+		},
+	})
+}
+
 // HandleCreateTransaction handles POST /transactions.
 func (h *Handler) HandleCreateTransaction(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {

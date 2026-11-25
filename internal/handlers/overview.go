@@ -38,11 +38,6 @@ type OverviewView struct {
 	// Monthly budgets
 	BudgetMonthLabel string
 	Budgets          []BudgetItem
-
-	// Quick transaction entry form options
-	ExpenseCategories []db.Category
-	IncomeCategories  []db.Category
-	Tags              []db.Tag
 }
 
 // BarItem represents a single bar in the zero-JS Flexbox bar chart.
@@ -127,46 +122,27 @@ func (h *Handler) HandleOverview(w http.ResponseWriter, r *http.Request) {
 		budgetMonthLabel = budgetMonthTime.Format("January 2006")
 	}
 
-	expenseCats, err := h.store.ListCategories(ctx, db.TypeExpense)
-	if err != nil {
-		http.Error(w, "Failed to load expense categories: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	incomeCats, err := h.store.ListCategories(ctx, db.TypeIncome)
-	if err != nil {
-		http.Error(w, "Failed to load income categories: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	tags, err := h.store.ListTags(ctx)
-	if err != nil {
-		http.Error(w, "Failed to load tags: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
 	currentDateParam := formatDateParam(period, anchor)
 	view := OverviewView{
-		Period:            period,
-		PeriodLabel:       periodLabel,
-		PrevURL:           fmt.Sprintf("/?period=%s&date=%s", period, prevDate),
-		NextURL:           fmt.Sprintf("/?period=%s&date=%s", period, nextDate),
-		TodayURL:          fmt.Sprintf("/?period=%s", period),
-		WeekURL:           fmt.Sprintf("/?period=week&date=%s", anchor.Format("2006-01-02")),
-		MonthURL:          fmt.Sprintf("/?period=month&date=%s", anchor.Format("2006-01")),
-		YearURL:           fmt.Sprintf("/?period=year&date=%s", anchor.Format("2006")),
-		CurrentURL:        fmt.Sprintf("/?period=%s&date=%s", period, currentDateParam),
-		Today:             today.Format("2006-01-02"),
-		Summary:           summary,
-		Breakdown:         breakdown,
-		DonutGradient:     buildConicGradient(breakdown),
-		BarChartTitle:     barTitle,
-		Bars:              bars,
-		BarMaxAmount:      barMax,
-		BarCompact:        barCompact,
-		BudgetMonthLabel:  budgetMonthLabel,
-		Budgets:           budgets,
-		ExpenseCategories: expenseCats,
-		IncomeCategories:  incomeCats,
-		Tags:              tags,
+		Period:           period,
+		PeriodLabel:      periodLabel,
+		PrevURL:          fmt.Sprintf("/?period=%s&date=%s", period, prevDate),
+		NextURL:          fmt.Sprintf("/?period=%s&date=%s", period, nextDate),
+		TodayURL:         fmt.Sprintf("/?period=%s", period),
+		WeekURL:          fmt.Sprintf("/?period=week&date=%s", anchor.Format("2006-01-02")),
+		MonthURL:         fmt.Sprintf("/?period=month&date=%s", anchor.Format("2006-01")),
+		YearURL:          fmt.Sprintf("/?period=year&date=%s", anchor.Format("2006")),
+		CurrentURL:       fmt.Sprintf("/?period=%s&date=%s", period, currentDateParam),
+		Today:            today.Format("2006-01-02"),
+		Summary:          summary,
+		Breakdown:        breakdown,
+		DonutGradient:    buildConicGradient(breakdown),
+		BarChartTitle:    barTitle,
+		Bars:             bars,
+		BarMaxAmount:     barMax,
+		BarCompact:       barCompact,
+		BudgetMonthLabel: budgetMonthLabel,
+		Budgets:          budgets,
 	}
 
 	h.render(w, r, "overview.html", PageData{

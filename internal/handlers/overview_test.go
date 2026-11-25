@@ -96,6 +96,25 @@ func TestQuickTransactionPostAndRedirect(t *testing.T) {
 	}
 }
 
+func TestAddTransactionPageRendersZeroJS(t *testing.T) {
+	mux, _ := newTestMux(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/add", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /add returned %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "ZgotmplZ") || strings.Contains(strings.ToLower(body), "<script") {
+		t.Fatalf("GET /add rendered unsafe template or script")
+	}
+	if !strings.Contains(body, "Add Transaction") {
+		t.Fatalf("GET /add missing Add Transaction form")
+	}
+}
+
 func TestEditAndUpdateTransactionFlow(t *testing.T) {
 	mux, store := newTestMux(t)
 	ctx := t.Context()
