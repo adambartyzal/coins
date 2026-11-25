@@ -50,6 +50,7 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 	pages := []string{
 		"overview.html",
 		"transactions.html",
+		"transaction_edit.html",
 		"categories.html",
 		"tags.html",
 	}
@@ -80,6 +81,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 
 	mux.HandleFunc("GET /transactions", h.HandleTransactions)
 	mux.HandleFunc("POST /transactions", h.HandleCreateTransaction)
+	mux.HandleFunc("GET /transactions/{id}/edit", h.HandleEditTransaction)
+	mux.HandleFunc("POST /transactions/{id}/update", h.HandleUpdateTransaction)
 	mux.HandleFunc("POST /transactions/{id}/delete", h.HandleDeleteTransaction)
 
 	mux.HandleFunc("GET /categories", h.HandleCategories)

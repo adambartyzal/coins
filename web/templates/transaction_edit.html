@@ -1,0 +1,72 @@
+{{define "content"}}
+<section class="card">
+	<div class="card-header">
+		<h1 class="card-title">Edit Transaction</h1>
+		<a href="{{.RedirectTo}}" class="btn btn-ghost btn-sm">&lsaquo; Back</a>
+	</div>
+
+	<form method="POST" action="/transactions/{{.Transaction.ID}}/update" class="quick-form">
+		<input type="hidden" name="redirect" value="{{.RedirectTo}}">
+
+		<div class="quick-form-grid">
+			<div class="field">
+				<span class="field-label">Type</span>
+				<div class="type-toggle">
+					<input type="radio" id="edit-type-expense" name="type" value="expense"{{if eq .Transaction.Type "expense"}} checked{{end}}>
+					<label for="edit-type-expense" class="type-pill type-pill-expense">Expense</label>
+					<input type="radio" id="edit-type-income" name="type" value="income"{{if eq .Transaction.Type "income"}} checked{{end}}>
+					<label for="edit-type-income" class="type-pill type-pill-income">Income</label>
+				</div>
+			</div>
+
+			<div class="field">
+				<label for="edit-amount" class="field-label">Amount</label>
+				<input type="number" id="edit-amount" name="amount" step="0.01" min="0.01" value="{{formatInputMoney .Transaction.Amount}}" required>
+			</div>
+
+			<div class="field">
+				<label for="edit-category" class="field-label">Category</label>
+				<select id="edit-category" name="category_id" required>
+					<optgroup label="Expenses">
+						{{range .ExpenseCategories}}
+						<option value="{{.ID}}"{{if eq .ID $.Transaction.CategoryID}} selected{{end}}>{{.Icon}} {{.Name}}</option>
+						{{end}}
+					</optgroup>
+					<optgroup label="Income">
+						{{range .IncomeCategories}}
+						<option value="{{.ID}}"{{if eq .ID $.Transaction.CategoryID}} selected{{end}}>{{.Icon}} {{.Name}}</option>
+						{{end}}
+					</optgroup>
+				</select>
+			</div>
+
+			<div class="field">
+				<label for="edit-date" class="field-label">Date</label>
+				<input type="date" id="edit-date" name="date" value="{{.Transaction.Date}}" required>
+			</div>
+
+			<div class="field field-note">
+				<label for="edit-note" class="field-label">Note</label>
+				<input type="text" id="edit-note" name="note" value="{{.Transaction.Note}}" placeholder="Coffee, groceries, salary...">
+			</div>
+		</div>
+
+		<div class="quick-form-footer">
+			<div class="tag-picker">
+				<span class="field-label">Tags</span>
+				<div class="tag-pills">
+					{{range .Tags}}
+					<input type="checkbox" class="tag-checkbox" id="edit-tag-{{.ID}}" name="tag_ids" value="{{.ID}}"{{if index $.SelectedTags .ID}} checked{{end}}>
+					<label for="edit-tag-{{.ID}}" class="tag-pill">#{{.Name}}</label>
+					{{end}}
+				</div>
+			</div>
+
+			<div class="edit-actions">
+				<a href="{{.RedirectTo}}" class="btn btn-secondary">Cancel</a>
+				<button type="submit" class="btn btn-primary">Save Changes</button>
+			</div>
+		</div>
+	</form>
+</section>
+{{end}}

@@ -337,11 +337,13 @@ select {
 	width: 100%;
 	min-width: 0;
 	max-width: 100%;
-	padding: 8px 10px;
+	height: 40px;
+	padding: 0 10px;
 	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-sm);
 	font-family: inherit;
 	font-size: 16px;
+	line-height: 1.4;
 	color: var(--text);
 	background: var(--surface);
 }
@@ -350,8 +352,6 @@ input[type="date"],
 input[type="month"] {
 	-webkit-appearance: none;
 	appearance: none;
-	min-height: 40px;
-	line-height: 1.4;
 }
 
 input[type="date"]::-webkit-date-and-time-value,
@@ -361,7 +361,7 @@ input[type="month"]::-webkit-date-and-time-value {
 
 input[type="color"] {
 	width: 44px;
-	height: 38px;
+	height: 40px;
 	padding: 2px;
 	border: 1px solid var(--border-strong);
 	border-radius: var(--radius-sm);
@@ -380,6 +380,8 @@ select:focus {
 .type-toggle {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
+	align-items: stretch;
+	height: 40px;
 	background: var(--surface-subtle);
 	padding: 3px;
 	border-radius: var(--radius-sm);
@@ -393,8 +395,10 @@ select:focus {
 }
 
 .type-pill {
-	text-align: center;
-	padding: 6px 10px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 10px;
 	border-radius: 6px;
 	font-size: 0.88rem;
 	font-weight: 600;
@@ -891,6 +895,18 @@ select:focus {
 	background: var(--surface-subtle);
 }
 
+.btn-sm {
+	padding: 5px 10px;
+	font-size: 0.82rem;
+}
+
+.edit-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
 .btn-danger-ghost {
 	background: transparent;
 	color: var(--expense);
@@ -908,6 +924,10 @@ select:focus {
 	grid-template-columns: 1fr;
 	gap: 12px;
 	min-width: 0;
+}
+
+.field .btn {
+	height: 40px;
 }
 
 /* Transactions List */

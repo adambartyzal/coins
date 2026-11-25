@@ -349,6 +349,90 @@ func (s *Store) CreateTransaction(ctx context.Context, t Transaction, tagIDs []i
 	return txID, nil
 }
 
+// GetTransaction retrieves a single transaction by ID along with category details and tags.
+func (s *Store) GetTransaction(ctx context.Context, id int64) (Transaction, error) {
+	var tr Transaction
+	var createdAtRaw string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT tr.id, tr.amount, tr.type, tr.category_id, tr.date, tr.note, tr.created_at,
+		       c.name, c.color, c.icon
+		FROM transactions tr
+		JOIN categories c ON c.id = tr.category_id
+		WHERE tr.id = ?
+	`, id).Scan(
+		&tr.ID, &tr.Amount, &tr.Type, &tr.CategoryID, &tr.Date, &tr.Note, &createdAtRaw,
+		&tr.CategoryName, &tr.CategoryColor, &tr.CategoryIcon,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Transaction{}, ErrNotFound
+	}
+	if err != nil {
+		return Transaction{}, fmt.Errorf("get transaction: %w", err)
+	}
+	tr.CreatedAt = parseSQLiteTime(createdAtRaw)
+
+	tagMap, err := s.loadTagsForTransactions(ctx, []int64{tr.ID})
+	if err != nil {
+		return Transaction{}, err
+	}
+	tr.Tags = tagMap[tr.ID]
+	return tr, nil
+}
+
+// UpdateTransaction updates an existing transaction and replaces its assigned tags atomically.
+func (s *Store) UpdateTransaction(ctx context.Context, t Transaction, tagIDs []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin update transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	res, err := tx.ExecContext(
+		ctx,
+		`UPDATE transactions SET amount = ?, type = ?, category_id = ?, date = ?, note = ? WHERE id = ?`,
+		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note), t.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("update transaction: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM transaction_tags WHERE transaction_id = ?`, t.ID); err != nil {
+		return fmt.Errorf("clear transaction tags: %w", err)
+	}
+
+	seen := make(map[int64]struct{}, len(tagIDs))
+	for _, tagID := range tagIDs {
+		if tagID <= 0 {
+			continue
+		}
+		if _, dup := seen[tagID]; dup {
+			continue
+		}
+		seen[tagID] = struct{}{}
+		if _, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (?, ?)`,
+			t.ID, tagID,
+		); err != nil {
+			return fmt.Errorf("insert transaction tag: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit update transaction: %w", err)
+	}
+	return nil
+}
+
 // DeleteTransaction deletes a transaction (and cascades to transaction_tags).
 func (s *Store) DeleteTransaction(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM transactions WHERE id = ?`, id)
@@ -444,6 +528,29 @@ func (s *Store) GetExpensesByDay(ctx context.Context, startDate, endDate string)
 		points = append(points, p)
 	}
 	return points, rows.Err()
+}
+
+// ListTransactionMonths returns all distinct YYYY-MM months present in transactions, newest first.
+func (s *Store) ListTransactionMonths(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT substr(date, 1, 7) AS ym
+		FROM transactions
+		ORDER BY ym DESC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list transaction months: %w", err)
+	}
+	defer rows.Close()
+
+	var months []string
+	for rows.Next() {
+		var ym string
+		if err := rows.Scan(&ym); err != nil {
+			return nil, fmt.Errorf("scan month: %w", err)
+		}
+		months = append(months, ym)
+	}
+	return months, rows.Err()
 }
 
 // GetExpensesByMonth returns monthly expense totals (key = YYYY-MM) within [startDate, endDate].

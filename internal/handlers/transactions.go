@@ -18,6 +18,12 @@ type TransactionDateGroup struct {
 	Transactions []db.Transaction
 }
 
+// MonthOption represents a selectable YYYY-MM entry in the transactions month filter.
+type MonthOption struct {
+	Value string
+	Label string
+}
+
 // TransactionsView holds view data for GET /transactions.
 type TransactionsView struct {
 	Groups            []TransactionDateGroup
@@ -25,6 +31,7 @@ type TransactionsView struct {
 	ExpenseCategories []db.Category
 	IncomeCategories  []db.Category
 	Tags              []db.Tag
+	Months            []MonthOption
 	FilterCategoryID  int64
 	FilterTagID       int64
 	FilterMonth       string
@@ -79,6 +86,43 @@ func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rawMonths, err := h.store.ListTransactionMonths(ctx)
+	if err != nil {
+		http.Error(w, "Failed to load months: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	monthSeen := make(map[string]bool, len(rawMonths)+2)
+	addMonth := func(ym string) {
+		if ym == "" || monthSeen[ym] {
+			return
+		}
+		monthSeen[ym] = true
+	}
+	currentMonth := time.Now().Format("2006-01")
+	var monthKeys []string
+	if !monthSeen[currentMonth] {
+		addMonth(currentMonth)
+		monthKeys = append(monthKeys, currentMonth)
+	}
+	if filter.Month != "" && !monthSeen[filter.Month] {
+		addMonth(filter.Month)
+		monthKeys = append(monthKeys, filter.Month)
+	}
+	for _, ym := range rawMonths {
+		if !monthSeen[ym] {
+			addMonth(ym)
+			monthKeys = append(monthKeys, ym)
+		}
+	}
+	months := make([]MonthOption, 0, len(monthKeys))
+	for _, ym := range monthKeys {
+		label := ym
+		if parsed, err := time.Parse("2006-01", ym); err == nil {
+			label = parsed.Format("January 2006")
+		}
+		months = append(months, MonthOption{Value: ym, Label: label})
+	}
+
 	var groups []TransactionDateGroup
 	for _, tr := range txs {
 		if len(groups) == 0 || groups[len(groups)-1].Date != tr.Date {
@@ -109,6 +153,7 @@ func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 			ExpenseCategories: expenseCats,
 			IncomeCategories:  incomeCats,
 			Tags:              tags,
+			Months:            months,
 			FilterCategoryID:  filter.CategoryID,
 			FilterTagID:       filter.TagID,
 			FilterMonth:       filter.Month,
@@ -183,6 +228,152 @@ func (h *Handler) HandleCreateTransaction(w http.ResponseWriter, r *http.Request
 	}
 
 	http.Redirect(w, r, appendQueryParam(redirectTo, "msg", "Transaction added."), http.StatusSeeOther)
+}
+
+// TransactionEditView holds view data for GET /transactions/{id}/edit.
+type TransactionEditView struct {
+	Transaction       db.Transaction
+	ExpenseCategories []db.Category
+	IncomeCategories  []db.Category
+	Tags              []db.Tag
+	SelectedTags      map[int64]bool
+	RedirectTo        string
+}
+
+// HandleEditTransaction renders GET /transactions/{id}/edit.
+func (h *Handler) HandleEditTransaction(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid transaction ID", http.StatusBadRequest)
+		return
+	}
+
+	redirectTo := safeRedirectTarget(r.URL.Query().Get("redirect"), "/transactions")
+
+	tr, err := h.store.GetTransaction(ctx, id)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			http.Redirect(w, r, appendQueryParam(redirectTo, "err", "Transaction not found."), http.StatusSeeOther)
+			return
+		}
+		http.Error(w, "Failed to load transaction: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	expenseCats, err := h.store.ListCategories(ctx, db.TypeExpense)
+	if err != nil {
+		http.Error(w, "Failed to load expense categories: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	incomeCats, err := h.store.ListCategories(ctx, db.TypeIncome)
+	if err != nil {
+		http.Error(w, "Failed to load income categories: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	tags, err := h.store.ListTags(ctx)
+	if err != nil {
+		http.Error(w, "Failed to load tags: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	selected := make(map[int64]bool, len(tr.Tags))
+	for _, t := range tr.Tags {
+		selected[t.ID] = true
+	}
+
+	h.render(w, r, "transaction_edit.html", PageData{
+		Title:     "Edit Transaction",
+		ActiveNav: "transactions",
+		Data: TransactionEditView{
+			Transaction:       tr,
+			ExpenseCategories: expenseCats,
+			IncomeCategories:  incomeCats,
+			Tags:              tags,
+			SelectedTags:      selected,
+			RedirectTo:        redirectTo,
+		},
+	})
+}
+
+// HandleUpdateTransaction handles POST /transactions/{id}/update.
+func (h *Handler) HandleUpdateTransaction(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid transaction ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form submission", http.StatusBadRequest)
+		return
+	}
+
+	redirectTo := safeRedirectTarget(r.FormValue("redirect"), "/transactions")
+	editURL := "/transactions/" + strconv.FormatInt(id, 10) + "/edit"
+	if redirectTo != "/transactions" {
+		editURL = appendQueryParam(editURL, "redirect", redirectTo)
+	}
+
+	amountCents, err := parseMoneyToCents(r.FormValue("amount"))
+	if err != nil || amountCents <= 0 {
+		http.Redirect(w, r, appendQueryParam(editURL, "err", "Please enter a valid positive amount."), http.StatusSeeOther)
+		return
+	}
+
+	catID, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
+	if err != nil || catID <= 0 {
+		http.Redirect(w, r, appendQueryParam(editURL, "err", "Please select a category."), http.StatusSeeOther)
+		return
+	}
+
+	cat, err := h.store.GetCategory(r.Context(), catID)
+	if err != nil {
+		http.Redirect(w, r, appendQueryParam(editURL, "err", "Selected category does not exist."), http.StatusSeeOther)
+		return
+	}
+
+	txType := strings.TrimSpace(r.FormValue("type"))
+	if txType != db.TypeExpense && txType != db.TypeIncome {
+		txType = cat.Type
+	}
+	if txType != cat.Type {
+		http.Redirect(w, r, appendQueryParam(editURL, "err", "Selected category belongs to "+cat.Type+"s, not "+txType+"s."), http.StatusSeeOther)
+		return
+	}
+
+	dateStr := strings.TrimSpace(r.FormValue("date"))
+	if _, err := time.Parse("2006-01-02", dateStr); err != nil {
+		http.Redirect(w, r, appendQueryParam(editURL, "err", "Please enter a valid date (YYYY-MM-DD)."), http.StatusSeeOther)
+		return
+	}
+
+	var tagIDs []int64
+	for _, rawTag := range r.Form["tag_ids"] {
+		if tid, err := strconv.ParseInt(rawTag, 10, 64); err == nil && tid > 0 {
+			tagIDs = append(tagIDs, tid)
+		}
+	}
+
+	err = h.store.UpdateTransaction(r.Context(), db.Transaction{
+		ID:         id,
+		Amount:     amountCents,
+		Type:       txType,
+		CategoryID: catID,
+		Date:       dateStr,
+		Note:       r.FormValue("note"),
+	}, tagIDs)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			http.Redirect(w, r, appendQueryParam(redirectTo, "err", "Transaction not found."), http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, appendQueryParam(editURL, "err", "Could not update transaction."), http.StatusSeeOther)
+		return
+	}
+
+	http.Redirect(w, r, appendQueryParam(redirectTo, "msg", "Transaction updated."), http.StatusSeeOther)
 }
 
 // HandleDeleteTransaction handles POST /transactions/{id}/delete.

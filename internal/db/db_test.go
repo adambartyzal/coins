@@ -188,6 +188,58 @@ func TestTagsCRUDAndDeleteProtection(t *testing.T) {
 	}
 }
 
+func TestGetAndUpdateTransaction(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open() failed: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	cats, err := store.ListCategories(ctx, TypeExpense)
+	if err != nil || len(cats) < 2 {
+		t.Fatalf("expected at least 2 expense categories, got %v", err)
+	}
+	tags, err := store.ListTags(ctx)
+	if err != nil || len(tags) < 2 {
+		t.Fatalf("expected at least 2 tags, got %v", err)
+	}
+
+	txID, err := store.CreateTransaction(ctx, Transaction{
+		Amount:     1500,
+		Type:       TypeExpense,
+		CategoryID: cats[0].ID,
+		Date:       "2026-11-20",
+		Note:       "Initial note",
+	}, []int64{tags[0].ID})
+	if err != nil {
+		t.Fatalf("CreateTransaction() failed: %v", err)
+	}
+
+	err = store.UpdateTransaction(ctx, Transaction{
+		ID:         txID,
+		Amount:     2750,
+		Type:       TypeExpense,
+		CategoryID: cats[1].ID,
+		Date:       "2026-11-21",
+		Note:       "Updated note",
+	}, []int64{tags[1].ID})
+	if err != nil {
+		t.Fatalf("UpdateTransaction() failed: %v", err)
+	}
+
+	got, err := store.GetTransaction(ctx, txID)
+	if err != nil {
+		t.Fatalf("GetTransaction() failed: %v", err)
+	}
+	if got.Amount != 2750 || got.CategoryID != cats[1].ID || got.Date != "2026-11-21" || got.Note != "Updated note" {
+		t.Fatalf("unexpected updated transaction: %+v", got)
+	}
+	if len(got.Tags) != 1 || got.Tags[0].ID != tags[1].ID {
+		t.Fatalf("expected replaced tag %d, got %+v", tags[1].ID, got.Tags)
+	}
+}
+
 func TestAggregationsAndBudgets(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {

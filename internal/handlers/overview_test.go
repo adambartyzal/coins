@@ -96,6 +96,59 @@ func TestQuickTransactionPostAndRedirect(t *testing.T) {
 	}
 }
 
+func TestEditAndUpdateTransactionFlow(t *testing.T) {
+	mux, store := newTestMux(t)
+	ctx := t.Context()
+
+	txs, err := store.ListTransactions(ctx, db.TransactionFilter{Type: db.TypeExpense})
+	if err != nil || len(txs) == 0 {
+		t.Fatalf("ListTransactions failed: %v", err)
+	}
+	target := txs[0]
+
+	editPath := "/transactions/" + strconvFormatInt(target.ID) + "/edit"
+	req := httptest.NewRequest(http.MethodGet, editPath, nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s returned %d: %s", editPath, rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "ZgotmplZ") || strings.Contains(strings.ToLower(body), "<script") {
+		t.Fatalf("GET %s rendered unsafe template or script", editPath)
+	}
+	if !strings.Contains(body, "Save Changes") {
+		t.Fatalf("GET %s missing Save Changes button", editPath)
+	}
+
+	form := url.Values{
+		"type":        {target.Type},
+		"amount":      {"42.99"},
+		"category_id": {strconvFormatInt(target.CategoryID)},
+		"date":        {"2026-11-24"},
+		"note":        {"Edited from test"},
+		"redirect":    {"/transactions"},
+	}
+	updatePath := "/transactions/" + strconvFormatInt(target.ID) + "/update"
+	postReq := httptest.NewRequest(http.MethodPost, updatePath, strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postRec := httptest.NewRecorder()
+	mux.ServeHTTP(postRec, postReq)
+
+	if postRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST %s returned %d, expected 303", updatePath, postRec.Code)
+	}
+
+	updated, err := store.GetTransaction(ctx, target.ID)
+	if err != nil {
+		t.Fatalf("GetTransaction after update failed: %v", err)
+	}
+	if updated.Amount != 4299 || updated.Note != "Edited from test" || updated.Date != "2026-11-24" {
+		t.Fatalf("transaction not updated as expected: %+v", updated)
+	}
+}
+
 func strconvFormatInt(v int64) string {
 	return url.QueryEscape(func() string {
 		if v == 0 {

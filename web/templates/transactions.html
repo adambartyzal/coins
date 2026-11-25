@@ -8,7 +8,12 @@
     <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));">
       <div class="field">
         <label for="f-month">Month</label>
-        <input id="f-month" name="month" type="month" value="{{.FilterMonth}}">
+        <select id="f-month" name="month">
+          <option value="">All months</option>
+          {{range .Months}}
+            <option value="{{.Value}}"{{if eq .Value $.FilterMonth}} selected{{end}}>{{.Label}}</option>
+          {{end}}
+        </select>
       </div>
       <div class="field">
         <label for="f-category">Category</label>
@@ -64,6 +69,7 @@
               <span class="tx-amount{{if eq .Type "income"}} text-income{{else}} text-expense{{end}}">
                 {{if eq .Type "income"}}+{{else}}-{{end}}{{formatMoney .Amount}}
               </span>
+              <a href="/transactions/{{.ID}}/edit" class="btn btn-secondary btn-sm">Edit</a>
               <form method="POST" action="/transactions/{{.ID}}/delete">
                 <button type="submit" class="btn btn-danger-ghost">Delete</button>
               </form>
