@@ -5,7 +5,7 @@
     <span class="card-subtitle">{{.TotalCount}} shown</span>
   </div>
   <form method="GET" action="/transactions" class="quick-form">
-    <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));">
+    <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));">
       <div class="field">
         <label for="f-month">Month</label>
         <input id="f-month" name="month" type="month" value="{{.FilterMonth}}">

@@ -271,7 +271,7 @@ func formatDateParam(period string, anchor time.Time) string {
 
 func buildConicGradient(breakdown []db.CategoryBreakdown) template.CSS {
 	if len(breakdown) == 0 {
-		return template.CSS("conic-gradient(#e9ecef 0% 100%)")
+		return template.CSS("conic-gradient(var(--surface-subtle) 0% 100%)")
 	}
 	var stops []string
 	var cursor float64

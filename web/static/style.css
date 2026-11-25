@@ -1,4 +1,5 @@
 :root {
+	color-scheme: light dark;
 	--bg: #f8f9fa;
 	--surface: #ffffff;
 	--surface-subtle: #f1f3f5;
@@ -8,16 +9,55 @@
 	--text-muted: #6c757d;
 	--primary: #2563eb;
 	--primary-hover: #1d4ed8;
+	--primary-soft: #eff6ff;
 	--income: #16a34a;
 	--income-bg: #dcfce7;
+	--income-text: #166534;
+	--income-border: #bbf7d0;
 	--expense: #dc2626;
 	--expense-bg: #fee2e2;
+	--expense-bg-hover: #fecaca;
+	--expense-text: #991b1b;
+	--expense-border: #fecaca;
 	--warn: #ea580c;
 	--warn-bg: #ffedd5;
+	--warn-text: #9a3412;
+	--tooltip-bg: #1e293b;
+	--tooltip-text: #ffffff;
 	--radius: 12px;
 	--radius-sm: 8px;
 	--shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
 	--font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #0f172a;
+		--surface: #1e293b;
+		--surface-subtle: #283548;
+		--border: #2e3c52;
+		--border-strong: #3d4f69;
+		--text: #f1f5f9;
+		--text-muted: #94a3b8;
+		--primary: #3b82f6;
+		--primary-hover: #60a5fa;
+		--primary-soft: rgba(59, 130, 246, 0.18);
+		--income: #4ade80;
+		--income-bg: rgba(34, 197, 94, 0.16);
+		--income-text: #86efac;
+		--income-border: rgba(34, 197, 94, 0.35);
+		--expense: #f87171;
+		--expense-bg: rgba(239, 68, 68, 0.16);
+		--expense-bg-hover: rgba(239, 68, 68, 0.28);
+		--expense-text: #fca5a5;
+		--expense-border: rgba(239, 68, 68, 0.35);
+		--warn: #fb923c;
+		--warn-bg: rgba(249, 115, 22, 0.18);
+		--warn-text: #fdba74;
+		--tooltip-bg: #f8fafc;
+		--tooltip-text: #0f172a;
+		--shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+	}
 }
 
 *,
@@ -117,7 +157,7 @@ a:hover {
 }
 
 .nav-link.active {
-	background: #eff6ff;
+	background: var(--primary-soft);
 	color: var(--primary);
 	font-weight: 600;
 }
@@ -141,14 +181,14 @@ a:hover {
 
 .flash-success {
 	background: var(--income-bg);
-	color: #166534;
-	border: 1px solid #bbf7d0;
+	color: var(--income-text);
+	border: 1px solid var(--income-border);
 }
 
 .flash-error {
 	background: var(--expense-bg);
-	color: #991b1b;
-	border: 1px solid #fecaca;
+	color: var(--expense-text);
+	border: 1px solid var(--expense-border);
 }
 
 /* Cards */
@@ -238,7 +278,7 @@ a:hover {
 }
 
 .btn-danger:hover {
-	background: #fecaca;
+	background: var(--expense-bg-hover);
 }
 
 /* Quick Transaction Entry */
@@ -304,6 +344,19 @@ select {
 	font-size: 16px;
 	color: var(--text);
 	background: var(--surface);
+}
+
+input[type="date"],
+input[type="month"] {
+	-webkit-appearance: none;
+	appearance: none;
+	min-height: 40px;
+	line-height: 1.4;
+}
+
+input[type="date"]::-webkit-date-and-time-value,
+input[type="month"]::-webkit-date-and-time-value {
+	text-align: left;
 }
 
 input[type="color"] {
@@ -686,8 +739,8 @@ select:focus {
 	bottom: calc(100% + 6px);
 	left: 50%;
 	transform: translateX(-50%);
-	background: #1e293b;
-	color: #ffffff;
+	background: var(--tooltip-bg);
+	color: var(--tooltip-text);
 	font-size: 0.74rem;
 	font-weight: 600;
 	padding: 3px 7px;
@@ -779,17 +832,17 @@ select:focus {
 
 .budget-badge-ok {
 	background: var(--income-bg);
-	color: #166534;
+	color: var(--income-text);
 }
 
 .budget-badge-warn {
 	background: var(--warn-bg);
-	color: #9a3412;
+	color: var(--warn-text);
 }
 
 .budget-badge-over {
 	background: var(--expense-bg);
-	color: #991b1b;
+	color: var(--expense-text);
 }
 
 .budget-track {
@@ -980,18 +1033,53 @@ select:focus {
 	padding: 10px 12px;
 	border: 1px solid var(--border);
 	border-radius: 10px;
+}
+
+.tag-row > div {
+	min-width: 0;
+	display: flex;
 	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 8px;
 }
 
 /* Narrow Mobile Tweaks (e.g. iPhone 13 mini 375px) */
 @media (max-width: 520px) {
 	.container {
-		padding: 0 12px;
+		padding-left: 12px;
+		padding-right: 12px;
+	}
+
+	.topbar-inner {
+		gap: 8px;
+		padding-top: 10px;
+		padding-bottom: 10px;
+	}
+
+	.nav {
+		width: 100%;
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+		gap: 4px;
+	}
+
+	.nav::-webkit-scrollbar {
+		display: none;
 	}
 
 	.nav-link {
-		padding: 6px 9px;
+		padding: 6px 10px;
 		font-size: 0.85rem;
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+
+	.main-content {
+		padding-top: 16px;
+		padding-bottom: 80px;
+		gap: 16px;
 	}
 
 	.btn {
