@@ -115,6 +115,50 @@ func TestAddTransactionPageRendersZeroJS(t *testing.T) {
 	}
 }
 
+func TestRecurringPageAndCreateFlow(t *testing.T) {
+	mux, store := newTestMux(t)
+	ctx := t.Context()
+
+	req := httptest.NewRequest(http.MethodGet, "/recurring", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /recurring returned %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "ZgotmplZ") || strings.Contains(strings.ToLower(body), "<script") {
+		t.Fatalf("GET /recurring rendered unsafe template or script")
+	}
+
+	cats, err := store.ListCategories(ctx, db.TypeExpense)
+	if err != nil || len(cats) == 0 {
+		t.Fatalf("ListCategories failed: %v", err)
+	}
+
+	form := url.Values{
+		"type":        {"expense"},
+		"amount":      {"15.99"},
+		"category_id": {strconvFormatInt(cats[0].ID)},
+		"frequency":   {"monthly"},
+		"next_date":   {"2026-12-01"},
+		"note":        {"Music subscription"},
+	}
+	postReq := httptest.NewRequest(http.MethodPost, "/recurring", strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postRec := httptest.NewRecorder()
+	mux.ServeHTTP(postRec, postReq)
+
+	if postRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /recurring returned %d, expected 303", postRec.Code)
+	}
+
+	rules, err := store.ListRecurringRules(ctx)
+	if err != nil || len(rules) != 1 || rules[0].Amount != 1599 {
+		t.Fatalf("expected 1 recurring rule with amount 1599, got %+v (err=%v)", rules, err)
+	}
+}
+
 func TestEditAndUpdateTransactionFlow(t *testing.T) {
 	mux, store := newTestMux(t)
 	ctx := t.Context()

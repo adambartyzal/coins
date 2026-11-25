@@ -88,13 +88,13 @@ func (s *Store) UpdateCategory(ctx context.Context, c Category) error {
 	return nil
 }
 
-// DeleteCategory deletes a category if it has no associated transactions.
+// DeleteCategory deletes a category if it has no associated transactions or recurring rules.
 func (s *Store) DeleteCategory(ctx context.Context, id int64) error {
 	var txCount int
 	if err := s.db.QueryRowContext(
 		ctx,
-		`SELECT COUNT(*) FROM transactions WHERE category_id = ?`,
-		id,
+		`SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = ?) + (SELECT COUNT(*) FROM recurring_rules WHERE category_id = ?)`,
+		id, id,
 	).Scan(&txCount); err != nil {
 		return fmt.Errorf("check category usage: %w", err)
 	}
@@ -503,6 +503,62 @@ func (s *Store) GetExpenseBreakdownByCategory(ctx context.Context, startDate, en
 		}
 	}
 	return items, nil
+}
+
+// GetCashflowByDay returns daily income and expense totals (key = YYYY-MM-DD) within [startDate, endDate].
+func (s *Store) GetCashflowByDay(ctx context.Context, startDate, endDate string) ([]CashflowPoint, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT
+			date,
+			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)
+		FROM transactions
+		WHERE date >= ? AND date <= ?
+		GROUP BY date
+		ORDER BY date ASC
+	`, startDate, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("get cashflow by day: %w", err)
+	}
+	defer rows.Close()
+
+	var points []CashflowPoint
+	for rows.Next() {
+		var p CashflowPoint
+		if err := rows.Scan(&p.Key, &p.Income, &p.Expense); err != nil {
+			return nil, fmt.Errorf("scan daily cashflow: %w", err)
+		}
+		points = append(points, p)
+	}
+	return points, rows.Err()
+}
+
+// GetCashflowByMonth returns monthly income and expense totals (key = YYYY-MM) within [startDate, endDate].
+func (s *Store) GetCashflowByMonth(ctx context.Context, startDate, endDate string) ([]CashflowPoint, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT
+			substr(date, 1, 7) AS ym,
+			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)
+		FROM transactions
+		WHERE date >= ? AND date <= ?
+		GROUP BY ym
+		ORDER BY ym ASC
+	`, startDate, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("get cashflow by month: %w", err)
+	}
+	defer rows.Close()
+
+	var points []CashflowPoint
+	for rows.Next() {
+		var p CashflowPoint
+		if err := rows.Scan(&p.Key, &p.Income, &p.Expense); err != nil {
+			return nil, fmt.Errorf("scan monthly cashflow: %w", err)
+		}
+		points = append(points, p)
+	}
+	return points, rows.Err()
 }
 
 // GetExpensesByDay returns daily expense totals (key = YYYY-MM-DD) within [startDate, endDate].

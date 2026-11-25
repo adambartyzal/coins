@@ -15,7 +15,31 @@ var (
 const (
 	TypeExpense = "expense"
 	TypeIncome  = "income"
+
+	FreqWeekly  = "weekly"
+	FreqMonthly = "monthly"
+	FreqYearly  = "yearly"
 )
+
+// RecurringRule represents a scheduled recurring income or expense template.
+type RecurringRule struct {
+	ID         int64
+	Amount     int64  // minor units (cents), always positive
+	Type       string // "expense" or "income"
+	CategoryID int64
+	Frequency  string // "weekly", "monthly", "yearly"
+	NextDate   string // YYYY-MM-DD
+	EndDate    string // optional YYYY-MM-DD, empty means no end
+	Note       string
+	Active     bool
+	CreatedAt  time.Time
+
+	// Joined fields for display
+	CategoryName  string
+	CategoryColor string
+	CategoryIcon  string
+	Tags          []Tag
+}
 
 // Category represents an expense or income category with an optional monthly budget.
 type Category struct {
@@ -82,6 +106,13 @@ type CategoryBreakdown struct {
 type TimeSeriesPoint struct {
 	Key   string // e.g., "2026-11-01" or "2026-11"
 	Total int64
+}
+
+// CashflowPoint represents income and expense totals for a single time bucket.
+type CashflowPoint struct {
+	Key     string // e.g., "2026-11-01" or "2026-11"
+	Income  int64
+	Expense int64
 }
 
 // BudgetStatus tracks monthly spending progress against a category's monthly budget.

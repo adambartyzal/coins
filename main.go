@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"flag"
 	"fmt"
@@ -30,6 +31,12 @@ func main() {
 			log.Printf("error closing database: %v", err)
 		}
 	}()
+
+	if n, err := store.ProcessDueRecurring(context.Background(), time.Now().Format("2006-01-02")); err != nil {
+		log.Printf("warning: process recurring rules on startup: %v", err)
+	} else if n > 0 {
+		log.Printf("processed %d due recurring transaction(s)", n)
+	}
 
 	templateFS, err := fs.Sub(webFS, "web/templates")
 	if err != nil {

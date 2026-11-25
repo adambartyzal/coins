@@ -40,14 +40,22 @@ type OverviewView struct {
 	Budgets          []BudgetItem
 }
 
-// BarItem represents a single bar in the zero-JS Flexbox bar chart.
+// BarItem represents a paired Income + Expense bar column in the zero-JS Flexbox bar chart.
 type BarItem struct {
-	Label           string
-	Total           int64
-	FormattedAmount string
-	HeightPercent   float64
-	Tooltip         string
-	HasValue        bool
+	Label    string
+	SubLabel string
+
+	Income              int64
+	FormattedIncome     string
+	IncomeHeightPercent float64
+	HasIncome           bool
+	IncomeTooltip       string
+
+	Expense              int64
+	FormattedExpense     string
+	ExpenseHeightPercent float64
+	HasExpense           bool
+	ExpenseTooltip       string
 }
 
 // BudgetItem is the view model for a single category monthly budget progress row.
@@ -64,6 +72,8 @@ func (h *Handler) HandleOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
+	_, _ = h.store.ProcessDueRecurring(ctx, today.Format("2006-01-02"))
 
 	period := r.URL.Query().Get("period")
 	if period != "week" && period != "month" && period != "year" {
@@ -272,90 +282,106 @@ func (h *Handler) buildBarChart(
 
 	switch period {
 	case "week":
-		points, err := h.store.GetExpensesByDay(ctx, startDate, endDate)
+		points, err := h.store.GetCashflowByDay(ctx, startDate, endDate)
 		if err != nil {
 			return nil, "", 0, false, err
 		}
-		byKey := indexTimeSeries(points)
+		byKey := indexCashflow(points)
 		bars := make([]BarItem, 0, 7)
 		var maxVal int64
 		for i := 0; i < 7; i++ {
 			d := anchor.AddDate(0, 0, i)
 			key := d.Format("2006-01-02")
-			total := byKey[key]
-			if total > maxVal {
-				maxVal = total
-			}
-			bars = append(bars, BarItem{
-				Label:           d.Format("Mon 2"),
-				Total:           total,
-				FormattedAmount: FormatMoney(total),
-				Tooltip:         fmt.Sprintf("%s: %s", d.Format("Mon, Jan 2"), FormatMoney(total)),
-				HasValue:        total > 0,
-			})
+			cf := byKey[key]
+			maxVal = max3(maxVal, cf.Income, cf.Expense)
+			dayTitle := d.Format("Mon, Jan 2")
+			bars = append(bars, makeBarItem(d.Format("Mon"), d.Format("2"), dayTitle, cf.Income, cf.Expense))
 		}
 		applyBarHeights(bars, maxVal)
-		return bars, "Daily Expenses (Selected Week)", maxVal, false, nil
+		return bars, "Income vs. Expenses (Selected Week)", maxVal, false, nil
 
 	case "year":
-		points, err := h.store.GetExpensesByMonth(ctx, startDate, endDate)
+		points, err := h.store.GetCashflowByMonth(ctx, startDate, endDate)
 		if err != nil {
 			return nil, "", 0, false, err
 		}
-		byKey := indexTimeSeries(points)
+		byKey := indexCashflow(points)
 		bars := make([]BarItem, 0, 12)
 		var maxVal int64
 		for m := 1; m <= 12; m++ {
 			d := time.Date(anchor.Year(), time.Month(m), 1, 0, 0, 0, 0, anchor.Location())
 			key := d.Format("2006-01")
-			total := byKey[key]
-			if total > maxVal {
-				maxVal = total
-			}
-			bars = append(bars, BarItem{
-				Label:           d.Format("Jan"),
-				Total:           total,
-				FormattedAmount: FormatMoney(total),
-				Tooltip:         fmt.Sprintf("%s: %s", d.Format("January 2006"), FormatMoney(total)),
-				HasValue:        total > 0,
-			})
+			cf := byKey[key]
+			maxVal = max3(maxVal, cf.Income, cf.Expense)
+			bars = append(bars, makeBarItem(d.Format("Jan"), "", d.Format("January 2006"), cf.Income, cf.Expense))
 		}
 		applyBarHeights(bars, maxVal)
-		return bars, fmt.Sprintf("Monthly Expenses (%d)", anchor.Year()), maxVal, false, nil
+		return bars, fmt.Sprintf("Income vs. Expenses (%d)", anchor.Year()), maxVal, true, nil
 
-	default: // "month" -> days within the selected month
-		points, err := h.store.GetExpensesByDay(ctx, startDate, endDate)
+	default: // "month" -> 4 weekly buckets covering the selected month
+		points, err := h.store.GetCashflowByDay(ctx, startDate, endDate)
 		if err != nil {
 			return nil, "", 0, false, err
 		}
-		byKey := indexTimeSeries(points)
+		byKey := indexCashflow(points)
 		daysInMonth := anchor.AddDate(0, 1, -1).Day()
-		bars := make([]BarItem, 0, daysInMonth)
+		ranges := [4][2]int{
+			{1, 7},
+			{8, 14},
+			{15, 21},
+			{22, daysInMonth},
+		}
+		monthShort := anchor.Format("Jan")
+		bars := make([]BarItem, 0, 4)
 		var maxVal int64
-		for day := 1; day <= daysInMonth; day++ {
-			d := time.Date(anchor.Year(), anchor.Month(), day, 0, 0, 0, 0, anchor.Location())
-			key := d.Format("2006-01-02")
-			total := byKey[key]
-			if total > maxVal {
-				maxVal = total
+		for i, rg := range ranges {
+			var inc, exp int64
+			for day := rg[0]; day <= rg[1]; day++ {
+				d := time.Date(anchor.Year(), anchor.Month(), day, 0, 0, 0, 0, anchor.Location())
+				cf := byKey[d.Format("2006-01-02")]
+				inc += cf.Income
+				exp += cf.Expense
 			}
-			bars = append(bars, BarItem{
-				Label:           fmt.Sprintf("%d", day),
-				Total:           total,
-				FormattedAmount: FormatMoney(total),
-				Tooltip:         fmt.Sprintf("%s: %s", d.Format("Jan 2, 2006"), FormatMoney(total)),
-				HasValue:        total > 0,
-			})
+			maxVal = max3(maxVal, inc, exp)
+			label := fmt.Sprintf("W%d", i+1)
+			subLabel := fmt.Sprintf("%d–%d", rg[0], rg[1])
+			title := fmt.Sprintf("%s %d–%d, %d", monthShort, rg[0], rg[1], anchor.Year())
+			bars = append(bars, makeBarItem(label, subLabel, title, inc, exp))
 		}
 		applyBarHeights(bars, maxVal)
-		return bars, fmt.Sprintf("Daily Expenses (%s)", anchor.Format("January 2006")), maxVal, true, nil
+		return bars, fmt.Sprintf("Income vs. Expenses (%s)", anchor.Format("January 2006")), maxVal, false, nil
 	}
 }
 
-func indexTimeSeries(points []db.TimeSeriesPoint) map[string]int64 {
-	m := make(map[string]int64, len(points))
+func makeBarItem(label, subLabel, title string, income, expense int64) BarItem {
+	return BarItem{
+		Label:            label,
+		SubLabel:         subLabel,
+		Income:           income,
+		FormattedIncome:  FormatMoney(income),
+		HasIncome:        income > 0,
+		IncomeTooltip:    fmt.Sprintf("%s — Income: %s", title, FormatMoney(income)),
+		Expense:          expense,
+		FormattedExpense: FormatMoney(expense),
+		HasExpense:       expense > 0,
+		ExpenseTooltip:   fmt.Sprintf("%s — Expenses: %s", title, FormatMoney(expense)),
+	}
+}
+
+func max3(a, b, c int64) int64 {
+	if b > a {
+		a = b
+	}
+	if c > a {
+		a = c
+	}
+	return a
+}
+
+func indexCashflow(points []db.CashflowPoint) map[string]db.CashflowPoint {
+	m := make(map[string]db.CashflowPoint, len(points))
 	for _, p := range points {
-		m[p.Key] = p.Total
+		m[p.Key] = p
 	}
 	return m
 }
@@ -365,6 +391,7 @@ func applyBarHeights(bars []BarItem, maxVal int64) {
 		return
 	}
 	for i := range bars {
-		bars[i].HeightPercent = float64(bars[i].Total) * 100.0 / float64(maxVal)
+		bars[i].IncomeHeightPercent = float64(bars[i].Income) * 100.0 / float64(maxVal)
+		bars[i].ExpenseHeightPercent = float64(bars[i].Expense) * 100.0 / float64(maxVal)
 	}
 }

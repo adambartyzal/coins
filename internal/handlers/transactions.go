@@ -43,6 +43,8 @@ type TransactionsView struct {
 func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	_, _ = h.store.ProcessDueRecurring(ctx, todayISO())
+
 	var filter db.TransactionFilter
 	if raw := r.URL.Query().Get("category"); raw != "" {
 		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {

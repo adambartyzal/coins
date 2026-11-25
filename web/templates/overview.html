@@ -73,22 +73,36 @@
 	<div class="card chart-card">
 		<div class="card-header">
 			<h2 class="card-title">{{.BarChartTitle}}</h2>
-			{{if gt .BarMaxAmount 0}}
-			<span class="card-subtitle">Peak: {{formatMoney .BarMaxAmount}}</span>
-			{{end}}
+			<div class="bar-legend">
+				<span class="bar-legend-item"><span class="bar-legend-dot bar-legend-income"></span>Income</span>
+				<span class="bar-legend-item"><span class="bar-legend-dot bar-legend-expense"></span>Expenses</span>
+				{{if gt .BarMaxAmount 0}}
+				<span class="card-subtitle">· Peak {{formatMoney .BarMaxAmount}}</span>
+				{{end}}
+			</div>
 		</div>
 
 		<div class="bar-chart{{if .BarCompact}} bar-chart-compact{{end}}" role="img" aria-label="{{.BarChartTitle}}">
 			{{range .Bars}}
-			<div class="bar-col" title="{{.Tooltip}}">
+			<div class="bar-col">
 				<div class="bar-track">
-					<div class="bar-fill{{if .HasValue}} bar-nonzero{{end}}" style="height: {{printf "%.2f" .HeightPercent}}%;">
-						{{if .HasValue}}
-						<span class="bar-tooltip">{{.FormattedAmount}}</span>
-						{{end}}
+					<div class="bar-pair">
+						<div class="bar-fill bar-income{{if .HasIncome}} bar-nonzero{{end}}" style="height: {{printf "%.2f" .IncomeHeightPercent}}%;" title="{{.IncomeTooltip}}">
+							{{if .HasIncome}}
+							<span class="bar-tooltip">+{{.FormattedIncome}}</span>
+							{{end}}
+						</div>
+						<div class="bar-fill bar-expense{{if .HasExpense}} bar-nonzero{{end}}" style="height: {{printf "%.2f" .ExpenseHeightPercent}}%;" title="{{.ExpenseTooltip}}">
+							{{if .HasExpense}}
+							<span class="bar-tooltip">-{{.FormattedExpense}}</span>
+							{{end}}
+						</div>
 					</div>
 				</div>
-				<span class="bar-label">{{.Label}}</span>
+				<span class="bar-label">
+					<span>{{.Label}}</span>
+					{{if .SubLabel}}<span class="bar-sublabel">{{.SubLabel}}</span>{{end}}
+				</span>
 			</div>
 			{{end}}
 		</div>

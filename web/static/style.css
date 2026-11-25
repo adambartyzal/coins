@@ -680,10 +680,41 @@ select:focus {
 }
 
 /* Zero-JS Flexbox Bar Chart */
+.bar-legend {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	font-size: 0.8rem;
+	color: var(--text-muted);
+}
+
+.bar-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-weight: 500;
+}
+
+.bar-legend-dot {
+	width: 9px;
+	height: 9px;
+	border-radius: 3px;
+	flex-shrink: 0;
+}
+
+.bar-legend-income {
+	background: var(--income);
+}
+
+.bar-legend-expense {
+	background: var(--expense);
+}
+
 .bar-chart {
 	display: flex;
 	align-items: flex-end;
-	gap: 6px;
+	gap: 10px;
 	height: 220px;
 	padding-top: 28px;
 	border-bottom: 1px solid var(--border);
@@ -695,7 +726,7 @@ select:focus {
 }
 
 .bar-chart-compact {
-	gap: 2px;
+	gap: 5px;
 }
 
 .bar-col {
@@ -710,7 +741,7 @@ select:focus {
 }
 
 .bar-chart-compact .bar-col {
-	min-width: 8px;
+	min-width: 18px;
 }
 
 .bar-track {
@@ -721,21 +752,41 @@ select:focus {
 	justify-content: center;
 }
 
-.bar-fill {
+.bar-pair {
 	width: 100%;
-	max-width: 34px;
-	background: var(--primary);
+	height: 100%;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	gap: 3px;
+}
+
+.bar-chart-compact .bar-pair {
+	gap: 2px;
+}
+
+.bar-fill {
+	flex: 1 1 0;
+	max-width: 24px;
 	border-radius: 5px 5px 0 0;
 	position: relative;
-	transition: opacity 0.15s ease, background 0.15s ease;
+	transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.bar-income {
+	background: var(--income);
+}
+
+.bar-expense {
+	background: var(--expense);
 }
 
 .bar-fill.bar-nonzero {
 	min-height: 4px;
 }
 
-.bar-col:hover .bar-fill {
-	background: var(--primary-hover);
+.bar-fill:hover {
+	filter: brightness(1.1);
 }
 
 .bar-tooltip {
@@ -756,23 +807,30 @@ select:focus {
 	transition: opacity 0.12s ease;
 }
 
-.bar-col:hover .bar-tooltip {
+.bar-fill:hover .bar-tooltip {
 	opacity: 1;
 }
 
 .bar-label {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
 	font-size: 0.74rem;
+	font-weight: 500;
 	color: var(--text-muted);
 	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	max-width: 100%;
-	line-height: 1.2;
+	line-height: 1.25;
 	padding-bottom: 2px;
 }
 
+.bar-sublabel {
+	font-size: 0.68rem;
+	opacity: 0.8;
+	font-variant-numeric: tabular-nums;
+}
+
 .bar-chart-compact .bar-label {
-	font-size: 0.65rem;
+	font-size: 0.66rem;
 }
 
 /* Monthly Budgets Progress Bars */
@@ -905,6 +963,40 @@ select:focus {
 	align-items: center;
 	gap: 8px;
 	flex-wrap: wrap;
+}
+
+/* Recurring Rules */
+.recurring-form-grid {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: 12px;
+	min-width: 0;
+}
+
+.recurring-paused {
+	opacity: 0.65;
+}
+
+.freq-badge,
+.paused-badge {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 7px;
+	border-radius: 999px;
+	font-size: 0.72rem;
+	font-weight: 600;
+	text-transform: capitalize;
+	vertical-align: middle;
+}
+
+.freq-badge {
+	background: var(--primary-soft);
+	color: var(--primary);
+}
+
+.paused-badge {
+	background: var(--warn-bg);
+	color: var(--warn-text);
 }
 
 .btn-danger-ghost {
@@ -1121,8 +1213,8 @@ select:focus {
 		height: 112px;
 	}
 
-	.bar-chart-compact .bar-col:nth-child(even) .bar-label {
-		visibility: hidden;
+	.bar-chart {
+		gap: 4px;
 	}
 }
 
@@ -1173,11 +1265,23 @@ select:focus {
 	.form-grid {
 		grid-template-columns: repeat(2, 1fr);
 	}
+
+	.recurring-form-grid {
+		grid-template-columns: repeat(2, 1fr);
+	}
 }
 
 @media (min-width: 900px) {
 	.quick-form-grid {
 		grid-template-columns: 1.1fr 0.85fr 1.2fr 0.95fr 1.4fr;
+	}
+
+	.recurring-form-grid {
+		grid-template-columns: repeat(3, 1fr);
+	}
+
+	.recurring-note-field {
+		grid-column: 1 / -1;
 	}
 
 	.charts-grid {

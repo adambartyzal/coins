@@ -304,3 +304,73 @@ func TestAggregationsAndBudgets(t *testing.T) {
 		t.Fatalf("expected 6 categories with monthly budgets, got %d", len(budgets))
 	}
 }
+
+func TestRecurringRulesProcessingAndMonthEndClamping(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open() failed: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	cats, err := store.ListCategories(ctx, TypeExpense)
+	if err != nil || len(cats) == 0 {
+		t.Fatalf("ListCategories failed: %v", err)
+	}
+	tags, err := store.ListTags(ctx)
+	if err != nil || len(tags) == 0 {
+		t.Fatalf("ListTags failed: %v", err)
+	}
+
+	// Create a monthly rule starting Jan 31, 2026 with end date Mar 15, 2026
+	ruleID, err := store.CreateRecurringRule(ctx, RecurringRule{
+		Amount:     1999,
+		Type:       TypeExpense,
+		CategoryID: cats[0].ID,
+		Frequency:  FreqMonthly,
+		NextDate:   "2026-01-31",
+		EndDate:    "2026-03-15",
+		Note:       "Cloud storage",
+		Active:     true,
+	}, []int64{tags[0].ID})
+	if err != nil {
+		t.Fatalf("CreateRecurringRule failed: %v", err)
+	}
+
+	// Process as of 2026-03-20 -> should create Jan 31 and Feb 28, then auto-deactivate (next Mar 28 > end_date Mar 15)
+	created, err := store.ProcessDueRecurring(ctx, "2026-03-20")
+	if err != nil {
+		t.Fatalf("ProcessDueRecurring failed: %v", err)
+	}
+	if created != 2 {
+		t.Fatalf("expected 2 generated transactions, got %d", created)
+	}
+
+	// Running again should be idempotent (0 new)
+	createdAgain, err := store.ProcessDueRecurring(ctx, "2026-03-20")
+	if err != nil {
+		t.Fatalf("second ProcessDueRecurring failed: %v", err)
+	}
+	if createdAgain != 0 {
+		t.Fatalf("expected 0 on second run, got %d", createdAgain)
+	}
+
+	rules, err := store.ListRecurringRules(ctx)
+	if err != nil || len(rules) != 1 {
+		t.Fatalf("ListRecurringRules failed: %v (len=%d)", err, len(rules))
+	}
+	if rules[0].Active {
+		t.Fatalf("expected rule to auto-deactivate after passing end_date")
+	}
+	if rules[0].NextDate != "2026-03-28" {
+		t.Fatalf("expected next_date 2026-03-28, got %s", rules[0].NextDate)
+	}
+
+	// Toggle back to active, then delete
+	if err := store.ToggleRecurringRule(ctx, ruleID); err != nil {
+		t.Fatalf("ToggleRecurringRule failed: %v", err)
+	}
+	if err := store.DeleteRecurringRule(ctx, ruleID); err != nil {
+		t.Fatalf("DeleteRecurringRule failed: %v", err)
+	}
+}

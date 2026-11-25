@@ -1,0 +1,128 @@
+{{define "content"}}
+<section class="card">
+	<div class="card-header">
+		<h1 class="card-title">New Recurring Rule</h1>
+		<span class="card-subtitle">Automatically creates transactions when due</span>
+	</div>
+
+	<form method="POST" action="/recurring" class="quick-form">
+		<div class="recurring-form-grid">
+			<div class="field">
+				<span class="field-label">Type</span>
+				<div class="type-toggle">
+					<input type="radio" id="rec-type-expense" name="type" value="expense" checked>
+					<label for="rec-type-expense" class="type-pill type-pill-expense">Expense</label>
+					<input type="radio" id="rec-type-income" name="type" value="income">
+					<label for="rec-type-income" class="type-pill type-pill-income">Income</label>
+				</div>
+			</div>
+
+			<div class="field">
+				<label for="rec-amount" class="field-label">Amount</label>
+				<input type="number" id="rec-amount" name="amount" step="0.01" min="0.01" placeholder="0.00" required>
+			</div>
+
+			<div class="field">
+				<label for="rec-category" class="field-label">Category</label>
+				<select id="rec-category" name="category_id" required>
+					<optgroup label="Expenses">
+						{{range .ExpenseCategories}}
+						<option value="{{.ID}}">{{.Icon}} {{.Name}}</option>
+						{{end}}
+					</optgroup>
+					<optgroup label="Income">
+						{{range .IncomeCategories}}
+						<option value="{{.ID}}">{{.Icon}} {{.Name}}</option>
+						{{end}}
+					</optgroup>
+				</select>
+			</div>
+
+			<div class="field">
+				<label for="rec-frequency" class="field-label">Frequency</label>
+				<select id="rec-frequency" name="frequency" required>
+					<option value="monthly" selected>Monthly</option>
+					<option value="weekly">Weekly</option>
+					<option value="yearly">Yearly</option>
+				</select>
+			</div>
+
+			<div class="field">
+				<label for="rec-next-date" class="field-label">Start / Next Date</label>
+				<input type="date" id="rec-next-date" name="next_date" value="{{.Today}}" required>
+			</div>
+
+			<div class="field">
+				<label for="rec-end-date" class="field-label">End Date (optional)</label>
+				<input type="date" id="rec-end-date" name="end_date">
+			</div>
+
+			<div class="field recurring-note-field">
+				<label for="rec-note" class="field-label">Note</label>
+				<input type="text" id="rec-note" name="note" placeholder="Rent, salary, Spotify, internet...">
+			</div>
+		</div>
+
+		<div class="quick-form-footer">
+			<div class="tag-picker">
+				<span class="field-label">Tags</span>
+				<div class="tag-pills">
+					{{range .Tags}}
+					<input type="checkbox" class="tag-checkbox" id="rec-tag-{{.ID}}" name="tag_ids" value="{{.ID}}">
+					<label for="rec-tag-{{.ID}}" class="tag-pill">#{{.Name}}</label>
+					{{end}}
+				</div>
+			</div>
+			<button type="submit" class="btn btn-primary">+ Add Recurring</button>
+		</div>
+	</form>
+</section>
+
+<section class="card">
+	<div class="card-header">
+		<h2 class="card-title">Scheduled Rules</h2>
+		<span class="card-subtitle">Deleting a rule keeps past transactions</span>
+	</div>
+
+	{{if .Rules}}
+	<div class="tx-group">
+		{{range .Rules}}
+		<div class="tx-row{{if not .Active}} recurring-paused{{end}}">
+			<div class="tx-left">
+				<span class="cat-badge" style="{{printf "background:%s" .CategoryColor | css}}">{{.CategoryIcon}}</span>
+				<div class="tx-info">
+					<div class="tx-title">
+						{{.CategoryName}}
+						<span class="freq-badge">{{.Frequency}}</span>
+						{{if not .Active}}<span class="paused-badge">Paused</span>{{end}}
+					</div>
+					{{if .Note}}<div class="tx-note">{{.Note}}</div>{{end}}
+					<div class="tx-note">
+						Next: <strong>{{.NextDate}}</strong>{{if .EndDate}} · Until {{.EndDate}}{{end}}
+					</div>
+					{{if .Tags}}
+					<div class="tx-tags">
+						{{range .Tags}}<span class="tag-badge">#{{.Name}}</span>{{end}}
+					</div>
+					{{end}}
+				</div>
+			</div>
+			<div class="tx-right">
+				<span class="tx-amount{{if eq .Type "income"}} text-income{{else}} text-expense{{end}}">
+					{{if eq .Type "income"}}+{{else}}-{{end}}{{formatMoney .Amount}}
+				</span>
+				<form method="POST" action="/recurring/{{.ID}}/toggle">
+					<button type="submit" class="btn btn-secondary btn-sm">{{if .Active}}Pause{{else}}Resume{{end}}</button>
+				</form>
+				<form method="POST" action="/recurring/{{.ID}}/delete">
+					<button type="submit" class="btn btn-danger-ghost">Delete</button>
+				</form>
+			</div>
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	<p class="empty-state">No recurring rules yet. Add rent, salary, or subscriptions above.</p>
+	{{end}}
+</section>
+{{end}}

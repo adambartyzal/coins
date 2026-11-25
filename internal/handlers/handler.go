@@ -52,6 +52,7 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 		"transaction_new.html",
 		"transactions.html",
 		"transaction_edit.html",
+		"recurring.html",
 		"categories.html",
 		"tags.html",
 	}
@@ -86,6 +87,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.HandleFunc("GET /transactions/{id}/edit", h.HandleEditTransaction)
 	mux.HandleFunc("POST /transactions/{id}/update", h.HandleUpdateTransaction)
 	mux.HandleFunc("POST /transactions/{id}/delete", h.HandleDeleteTransaction)
+
+	mux.HandleFunc("GET /recurring", h.HandleRecurring)
+	mux.HandleFunc("POST /recurring", h.HandleCreateRecurring)
+	mux.HandleFunc("POST /recurring/{id}/toggle", h.HandleToggleRecurring)
+	mux.HandleFunc("POST /recurring/{id}/delete", h.HandleDeleteRecurring)
 
 	mux.HandleFunc("GET /categories", h.HandleCategories)
 	mux.HandleFunc("POST /categories", h.HandleCreateCategory)
