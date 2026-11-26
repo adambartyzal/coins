@@ -6,11 +6,28 @@ import (
 )
 
 var (
-	ErrNotFound      = errors.New("record not found")
-	ErrCategoryInUse = errors.New("category has existing transactions and cannot be deleted")
-	ErrTagInUse      = errors.New("tag is assigned to existing transactions and cannot be deleted")
-	ErrDuplicateTag  = errors.New("tag with this name already exists")
+	ErrNotFound          = errors.New("record not found")
+	ErrCategoryInUse     = errors.New("category has existing transactions and cannot be deleted")
+	ErrTagInUse          = errors.New("tag is assigned to existing transactions and cannot be deleted")
+	ErrDuplicateTag      = errors.New("tag with this name already exists")
+	ErrDuplicateCurrency = errors.New("currency with this code already exists")
+	ErrCurrencyInUse     = errors.New("active currency cannot be deleted")
 )
+
+const (
+	BaseCurrencyCode = "CZK"
+
+	CurrencyPosBefore = "before"
+	CurrencyPosAfter  = "after"
+)
+
+// Currency represents a display currency configured in settings.
+type Currency struct {
+	Code       string  // e.g. "CZK", "USD", "EUR"
+	Symbol     string  // e.g. "Kč", "$", "€"
+	Position   string  // "before" or "after"
+	RateToBase float64 // fallback rate relative to base currency (CZK = 1.0)
+}
 
 const (
 	TypeExpense = "expense"
@@ -61,12 +78,17 @@ type Tag struct {
 // Transaction represents a single income or expense entry.
 type Transaction struct {
 	ID         int64
-	Amount     int64  // minor units (cents), always positive
+	Amount     int64  // minor units (cents) in base/active currency, always positive
 	Type       string // "expense" or "income"
 	CategoryID int64
 	Date       string // YYYY-MM-DD
 	Note       string
 	CreatedAt  time.Time
+
+	// Optional original currency details when entered in a foreign currency
+	OriginalAmount   int64
+	OriginalCurrency string
+	ExchangeRate     float64
 
 	// Joined fields for display
 	CategoryName  string

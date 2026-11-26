@@ -374,3 +374,49 @@ func TestRecurringRulesProcessingAndMonthEndClamping(t *testing.T) {
 		t.Fatalf("DeleteRecurringRule failed: %v", err)
 	}
 }
+
+func TestCurrenciesAndSettingsCRUD(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open() failed: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+
+	// Default currency should be CZK
+	active, err := store.GetActiveCurrency(ctx)
+	if err != nil {
+		t.Fatalf("GetActiveCurrency failed: %v", err)
+	}
+	if active.Code != "CZK" || active.Symbol != "Kč" {
+		t.Fatalf("expected default CZK (Kč), got %+v", active)
+	}
+
+	// Default seeded currencies: CZK, EUR, USD
+	list, err := store.ListCurrencies(ctx)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("expected 3 default currencies, got %d (err=%v)", len(list), err)
+	}
+
+	// Cannot delete active currency
+	if err := store.DeleteCurrency(ctx, "CZK"); !errors.Is(err, ErrCurrencyInUse) {
+		t.Fatalf("expected ErrCurrencyInUse deleting CZK, got %v", err)
+	}
+
+	// Add custom currency GBP, switch to it, then delete USD
+	if err := store.CreateCurrency(ctx, Currency{Code: "gbp", Symbol: "£", Position: CurrencyPosBefore}); err != nil {
+		t.Fatalf("CreateCurrency(GBP) failed: %v", err)
+	}
+	if err := store.CreateCurrency(ctx, Currency{Code: "GBP", Symbol: "£", Position: CurrencyPosBefore}); !errors.Is(err, ErrDuplicateCurrency) {
+		t.Fatalf("expected ErrDuplicateCurrency, got %v", err)
+	}
+
+	switched, err := store.SetActiveCurrency(ctx, "GBP")
+	if err != nil || switched.Code != "GBP" {
+		t.Fatalf("SetActiveCurrency(GBP) failed: %+v, err=%v", switched, err)
+	}
+	if err := store.DeleteCurrency(ctx, "USD"); err != nil {
+		t.Fatalf("DeleteCurrency(USD) failed: %v", err)
+	}
+}

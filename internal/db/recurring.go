@@ -146,6 +146,99 @@ func (s *Store) CreateRecurringRule(ctx context.Context, r RecurringRule, tagIDs
 	return ruleID, nil
 }
 
+// GetRecurringRule retrieves a single recurring rule by ID with category info and tags.
+func (s *Store) GetRecurringRule(ctx context.Context, id int64) (RecurringRule, error) {
+	var r RecurringRule
+	var activeInt int
+	var createdAtRaw string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT r.id, r.amount, r.type, r.category_id, r.frequency, r.next_date, r.end_date,
+		       r.note, r.active, r.created_at, c.name, c.color, c.icon
+		FROM recurring_rules r
+		JOIN categories c ON c.id = r.category_id
+		WHERE r.id = ?
+	`, id).Scan(
+		&r.ID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate,
+		&r.Note, &activeInt, &createdAtRaw, &r.CategoryName, &r.CategoryColor, &r.CategoryIcon,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "no rows") {
+			return RecurringRule{}, ErrNotFound
+		}
+		return RecurringRule{}, fmt.Errorf("get recurring rule: %w", err)
+	}
+	r.Active = activeInt != 0
+	r.CreatedAt = parseSQLiteTime(createdAtRaw)
+
+	tagMap, err := s.loadTagsForRecurringRules(ctx, []int64{r.ID})
+	if err != nil {
+		return RecurringRule{}, err
+	}
+	r.Tags = tagMap[r.ID]
+	return r, nil
+}
+
+// UpdateRecurringRule updates an existing recurring rule and replaces its assigned tags atomically.
+func (s *Store) UpdateRecurringRule(ctx context.Context, r RecurringRule, tagIDs []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin update recurring rule: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	activeInt := 1
+	if !r.Active {
+		activeInt = 0
+	}
+
+	res, err := tx.ExecContext(
+		ctx,
+		`UPDATE recurring_rules
+		 SET amount = ?, type = ?, category_id = ?, frequency = ?, next_date = ?, end_date = ?, note = ?, active = ?
+		 WHERE id = ?`,
+		r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt, r.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("update recurring rule: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recurring_rule_tags WHERE rule_id = ?`, r.ID); err != nil {
+		return fmt.Errorf("clear recurring rule tags: %w", err)
+	}
+
+	seen := make(map[int64]struct{}, len(tagIDs))
+	for _, tagID := range tagIDs {
+		if tagID <= 0 {
+			continue
+		}
+		if _, dup := seen[tagID]; dup {
+			continue
+		}
+		seen[tagID] = struct{}{}
+		if _, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO recurring_rule_tags (rule_id, tag_id) VALUES (?, ?)`,
+			r.ID, tagID,
+		); err != nil {
+			return fmt.Errorf("insert recurring rule tag: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit update recurring rule: %w", err)
+	}
+	return nil
+}
+
 // ToggleRecurringRule flips a recurring rule's active state between active and paused.
 func (s *Store) ToggleRecurringRule(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(

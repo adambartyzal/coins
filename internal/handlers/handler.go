@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -8,15 +9,22 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"coins/internal/db"
+	"coins/internal/fx"
 )
 
 // Handler holds dependencies for all HTTP endpoints.
 type Handler struct {
 	store     *db.Store
 	templates map[string]*template.Template
+	fx        *fx.Converter
+
+	curMu       sync.RWMutex
+	currency    db.Currency
+	displayRate float64 // rate from BaseCurrencyCode (CZK) -> active display currency
 }
 
 // FlashMessage displays feedback after POST actions (Redirect-After-POST).
@@ -35,10 +43,37 @@ type PageData struct {
 
 // New creates a Handler and parses embedded templates paired with layout.html.
 func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
+	activeCur, err := store.GetActiveCurrency(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("load active currency: %w", err)
+	}
+
+	h := &Handler{
+		store:       store,
+		fx:          fx.NewConverter(),
+		currency:    activeCur,
+		displayRate: 1.0,
+	}
+	h.setCachedCurrency(context.Background(), activeCur)
+
 	funcMap := template.FuncMap{
-		"formatMoney":       FormatMoney,
-		"formatSignedMoney": FormatSignedMoney,
-		"formatInputMoney":  FormatInputMoney,
+		"formatMoney": func(baseCents int64) string {
+			cur, rate := h.displayCurrency()
+			return FormatMoneyWith(scaleCents(baseCents, rate), cur)
+		},
+		"formatSignedMoney": func(baseCents int64) string {
+			cur, rate := h.displayCurrency()
+			return FormatSignedMoneyWith(scaleCents(baseCents, rate), cur)
+		},
+		"currencySymbol": func() string {
+			cur, _ := h.displayCurrency()
+			return cur.Symbol
+		},
+		"formatInputMoney": func(baseCents int64) string {
+			_, rate := h.displayCurrency()
+			return FormatInputMoney(scaleCents(baseCents, rate))
+		},
+		"formatRawInputMoney": FormatInputMoney,
 		"formatPct": func(p float64) string {
 			return fmt.Sprintf("%.1f%%", p)
 		},
@@ -53,8 +88,10 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 		"transactions.html",
 		"transaction_edit.html",
 		"recurring.html",
+		"recurring_edit.html",
 		"categories.html",
 		"tags.html",
+		"settings.html",
 	}
 
 	tmpls := make(map[string]*template.Template, len(pages))
@@ -69,15 +106,73 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 		tmpls[page] = t
 	}
 
-	return &Handler{
-		store:     store,
-		templates: tmpls,
-	}, nil
+	h.templates = tmpls
+	return h, nil
+}
+
+func (h *Handler) activeCurrency() db.Currency {
+	h.curMu.RLock()
+	defer h.curMu.RUnlock()
+	return h.currency
+}
+
+func (h *Handler) displayCurrency() (db.Currency, float64) {
+	h.curMu.RLock()
+	defer h.curMu.RUnlock()
+	rate := h.displayRate
+	if rate <= 0 {
+		rate = 1.0
+	}
+	return h.currency, rate
+}
+
+func (h *Handler) setCachedCurrency(ctx context.Context, c db.Currency) {
+	rate := 1.0
+	if c.Code != db.BaseCurrencyCode {
+		if r, _, err := h.fx.GetRate(ctx, h.store, db.BaseCurrencyCode, c.Code, todayISO()); err == nil && r > 0 {
+			rate = r
+		} else if c.RateToBase > 0 {
+			rate = 1.0 / c.RateToBase
+		}
+	}
+	h.curMu.Lock()
+	h.currency = c
+	h.displayRate = rate
+	h.curMu.Unlock()
+}
+
+// SetFXBaseURL overrides the exchange rate API base URL (used in tests).
+func (h *Handler) SetFXBaseURL(baseURL string) {
+	h.fx.BaseURL = baseURL
+}
+
+func scaleCents(cents int64, rate float64) int64 {
+	if rate == 1.0 || rate <= 0 {
+		return cents
+	}
+	return int64(math.Round(float64(cents) * rate))
+}
+
+func (h *Handler) toBaseCents(ctx context.Context, displayCents int64, dateStr string) int64 {
+	cur, rate := h.displayCurrency()
+	if cur.Code == db.BaseCurrencyCode {
+		return displayCents
+	}
+	if converted, _, _, err := h.fx.Convert(ctx, h.store, displayCents, cur.Code, db.BaseCurrencyCode, dateStr); err == nil {
+		return converted
+	}
+	if rate > 0 {
+		return int64(math.Round(float64(displayCents) / rate))
+	}
+	return displayCents
 }
 
 // RegisterRoutes registers all application routes on mux using Go 1.22+ patterns.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(staticFS)))
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/static/favicon.svg", http.StatusMovedPermanently)
+	})
 
 	mux.HandleFunc("GET /{$}", h.HandleOverview)
 	mux.HandleFunc("GET /add", h.HandleNewTransaction)
@@ -90,6 +185,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 
 	mux.HandleFunc("GET /recurring", h.HandleRecurring)
 	mux.HandleFunc("POST /recurring", h.HandleCreateRecurring)
+	mux.HandleFunc("GET /recurring/{id}/edit", h.HandleEditRecurring)
+	mux.HandleFunc("POST /recurring/{id}/update", h.HandleUpdateRecurring)
 	mux.HandleFunc("POST /recurring/{id}/toggle", h.HandleToggleRecurring)
 	mux.HandleFunc("POST /recurring/{id}/delete", h.HandleDeleteRecurring)
 
@@ -101,6 +198,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.HandleFunc("GET /tags", h.HandleTags)
 	mux.HandleFunc("POST /tags", h.HandleCreateTag)
 	mux.HandleFunc("POST /tags/{id}/delete", h.HandleDeleteTag)
+
+	mux.HandleFunc("GET /settings", h.HandleSettings)
+	mux.HandleFunc("POST /settings/currency", h.HandleSetActiveCurrency)
+	mux.HandleFunc("POST /settings/currencies", h.HandleCreateCurrency)
+	mux.HandleFunc("POST /settings/currencies/{code}/delete", h.HandleDeleteCurrency)
 }
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, pd PageData) {
@@ -130,32 +232,42 @@ func readFlash(r *http.Request) *FlashMessage {
 	return nil
 }
 
-// FormatMoney formats minor units (cents) as "$1,234.56".
-func FormatMoney(cents int64) string {
+// FormatMoneyWith formats minor units (cents) using the given currency's symbol and position.
+func FormatMoneyWith(cents int64, cur db.Currency) string {
 	neg := cents < 0
 	abs := cents
 	if neg {
 		abs = -abs
 	}
-	dollars := abs / 100
-	rem := abs % 100
+	whole := addThousandsSeparators(abs / 100)
+	num := fmt.Sprintf("%s.%02d", whole, abs%100)
 
-	whole := addThousandsSeparators(dollars)
+	sign := ""
 	if neg {
-		return fmt.Sprintf("-$%s.%02d", whole, rem)
+		sign = "-"
 	}
-	return fmt.Sprintf("$%s.%02d", whole, rem)
+	if cur.Position == db.CurrencyPosBefore {
+		return fmt.Sprintf("%s%s%s", sign, cur.Symbol, num)
+	}
+	return fmt.Sprintf("%s%s %s", sign, num, cur.Symbol)
+}
+
+// FormatSignedMoneyWith formats minor units with an explicit "+" or "-" sign using the given currency.
+func FormatSignedMoneyWith(cents int64, cur db.Currency) string {
+	if cents > 0 {
+		return "+" + FormatMoneyWith(cents, cur)
+	}
+	return FormatMoneyWith(cents, cur)
+}
+
+// FormatMoney formats minor units (cents) as "$1,234.56".
+func FormatMoney(cents int64) string {
+	return FormatMoneyWith(cents, db.Currency{Code: "USD", Symbol: "$", Position: db.CurrencyPosBefore})
 }
 
 // FormatSignedMoney formats minor units with an explicit "+" or "-" sign.
 func FormatSignedMoney(cents int64) string {
-	if cents > 0 {
-		return "+" + FormatMoney(cents)
-	}
-	if cents < 0 {
-		return FormatMoney(cents)
-	}
-	return "$0.00"
+	return FormatSignedMoneyWith(cents, db.Currency{Code: "USD", Symbol: "$", Position: db.CurrencyPosBefore})
 }
 
 // FormatInputMoney formats minor units as "123.45" for HTML number inputs.

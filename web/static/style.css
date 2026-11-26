@@ -990,6 +990,24 @@ select:focus {
 	font-size: 0.82rem;
 }
 
+.icon {
+	width: 15px;
+	height: 15px;
+	flex-shrink: 0;
+}
+
+.tx-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.tx-actions form {
+	margin: 0;
+	display: inline-flex;
+}
+
 .edit-actions {
 	display: flex;
 	align-items: center;
@@ -1032,10 +1050,11 @@ select:focus {
 }
 
 .btn-danger-ghost {
-	background: transparent;
+	background: var(--surface);
 	color: var(--expense);
-	padding: 6px 10px;
-	font-size: 0.84rem;
+	border-color: var(--expense-border);
+	padding: 5px 10px;
+	font-size: 0.82rem;
 }
 
 .btn-danger-ghost:hover {
@@ -1139,15 +1158,44 @@ select:focus {
 .tx-right {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	flex-shrink: 0;
-	margin-left: auto;
+	justify-content: space-between;
+	gap: 10px;
+	width: 100%;
+	min-width: 0;
 }
 
 .tx-amount {
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 	font-size: 0.96rem;
+}
+
+.tx-amount-wrap {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	line-height: 1.25;
+}
+
+.tx-orig-amount {
+	font-size: 0.76rem;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.amount-currency-group {
+	display: flex;
+	gap: 6px;
+	min-width: 0;
+}
+
+.amount-currency-group input {
+	flex: 1 1 auto;
+}
+
+.currency-select {
+	width: 82px;
+	flex: 0 0 82px;
 }
 
 /* Categories & Tags Management */
@@ -1250,8 +1298,30 @@ select:focus {
 	}
 }
 
+@media (max-width: 639px) {
+	.btn-icon .btn-label {
+		display: none;
+	}
+
+	.btn-icon {
+		width: 34px;
+		height: 34px;
+		padding: 0;
+	}
+}
+
 /* Responsive Desktop Breakpoints */
 @media (min-width: 640px) {
+	.tx-right {
+		width: auto;
+		justify-content: flex-end;
+		margin-left: auto;
+		flex-shrink: 0;
+	}
+
+	.tx-amount-wrap {
+		align-items: flex-end;
+	}
 	.card {
 		padding: 20px;
 	}
@@ -1296,6 +1366,10 @@ select:focus {
 		grid-template-columns: repeat(2, 1fr);
 	}
 
+	.field-note {
+		grid-column: 1 / -1;
+	}
+
 	.donut-layout {
 		flex-direction: row;
 		align-items: center;
@@ -1318,7 +1392,11 @@ select:focus {
 
 @media (min-width: 900px) {
 	.quick-form-grid {
-		grid-template-columns: 1.1fr 0.85fr 1.2fr 0.95fr 1.4fr;
+		grid-template-columns: 1fr 1.35fr 1.35fr;
+	}
+
+	.field-note {
+		grid-column: span 2;
 	}
 
 	.recurring-form-grid {

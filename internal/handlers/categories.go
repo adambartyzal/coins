@@ -71,6 +71,8 @@ func (h *Handler) HandleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	if catType == db.TypeIncome {
 		budgetCents = 0
+	} else if budgetCents > 0 {
+		budgetCents = h.toBaseCents(r.Context(), budgetCents, todayISO())
 	}
 
 	_, err = h.store.CreateCategory(r.Context(), db.Category{
@@ -125,6 +127,8 @@ func (h *Handler) HandleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	if existing.Type == db.TypeIncome {
 		budgetCents = 0
+	} else if budgetCents > 0 {
+		budgetCents = h.toBaseCents(r.Context(), budgetCents, todayISO())
 	}
 
 	err = h.store.UpdateCategory(r.Context(), db.Category{

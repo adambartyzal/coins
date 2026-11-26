@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -170,6 +171,8 @@ type TransactionNewView struct {
 	ExpenseCategories []db.Category
 	IncomeCategories  []db.Category
 	Tags              []db.Tag
+	Currencies        []db.Currency
+	ActiveCurrency    db.Currency
 	Today             string
 }
 
@@ -192,6 +195,11 @@ func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to load tags: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	currencies, err := h.store.ListCurrencies(ctx)
+	if err != nil {
+		http.Error(w, "Failed to load currencies: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	h.render(w, r, "transaction_new.html", PageData{
 		Title:     "Add Transaction",
@@ -200,6 +208,8 @@ func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
 			ExpenseCategories: expenseCats,
 			IncomeCategories:  incomeCats,
 			Tags:              tags,
+			Currencies:        currencies,
+			ActiveCurrency:    h.activeCurrency(),
 			Today:             todayISO(),
 		},
 	})
@@ -257,19 +267,61 @@ func (h *Handler) HandleCreateTransaction(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	activeCur := h.activeCurrency()
+	inputCurCode := strings.ToUpper(strings.TrimSpace(r.FormValue("currency")))
+	if inputCurCode == "" {
+		inputCurCode = activeCur.Code
+	}
+
+	// Always store amounts internally in BaseCurrencyCode (CZK) so switching
+	// the display currency in Settings converts consistently without corrupting data.
+	storedAmount := amountCents
+	var origAmount int64
+	var origCurrency string
+	exRate := 1.0
+	msg := "Transaction added."
+
+	if inputCurCode != db.BaseCurrencyCode {
+		converted, rate, usedFallback, convErr := h.fx.Convert(r.Context(), h.store, amountCents, inputCurCode, db.BaseCurrencyCode, dateStr)
+		if convErr != nil {
+			http.Redirect(w, r, appendQueryParam(redirectTo, "err", "Could not convert "+inputCurCode+" to "+db.BaseCurrencyCode+"."), http.StatusSeeOther)
+			return
+		}
+		storedAmount = converted
+		origAmount = amountCents
+		origCurrency = inputCurCode
+		exRate = rate
+
+		baseCur, errBase := h.store.GetCurrency(r.Context(), db.BaseCurrencyCode)
+		if errBase != nil {
+			baseCur = db.Currency{Code: db.BaseCurrencyCode, Symbol: "Kč", Position: db.CurrencyPosAfter}
+		}
+		sourceNote := fmt.Sprintf("rate %.4g", rate)
+		if usedFallback {
+			sourceNote = fmt.Sprintf("fallback rate %.4g — offline", rate)
+		}
+		msg = fmt.Sprintf(
+			"Transaction added (%s %s → %s, %s).",
+			FormatInputMoney(origAmount), origCurrency, FormatMoneyWith(storedAmount, baseCur), sourceNote,
+		)
+	}
+
 	_, err = h.store.CreateTransaction(r.Context(), db.Transaction{
-		Amount:     amountCents,
-		Type:       txType,
-		CategoryID: catID,
-		Date:       dateStr,
-		Note:       r.FormValue("note"),
+		Amount:           storedAmount,
+		Type:             txType,
+		CategoryID:       catID,
+		Date:             dateStr,
+		Note:             r.FormValue("note"),
+		OriginalAmount:   origAmount,
+		OriginalCurrency: origCurrency,
+		ExchangeRate:     exRate,
 	}, tagIDs)
 	if err != nil {
 		http.Redirect(w, r, appendQueryParam(redirectTo, "err", "Could not save transaction."), http.StatusSeeOther)
 		return
 	}
 
-	http.Redirect(w, r, appendQueryParam(redirectTo, "msg", "Transaction added."), http.StatusSeeOther)
+	http.Redirect(w, r, appendQueryParam(redirectTo, "msg", msg), http.StatusSeeOther)
 }
 
 // TransactionEditView holds view data for GET /transactions/{id}/edit.
@@ -398,9 +450,11 @@ func (h *Handler) HandleUpdateTransaction(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	storedUpdateAmount := h.toBaseCents(r.Context(), amountCents, dateStr)
+
 	err = h.store.UpdateTransaction(r.Context(), db.Transaction{
 		ID:         id,
-		Amount:     amountCents,
+		Amount:     storedUpdateAmount,
 		Type:       txType,
 		CategoryID: catID,
 		Date:       dateStr,

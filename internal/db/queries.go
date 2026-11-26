@@ -219,6 +219,7 @@ func (s *Store) ListTransactions(ctx context.Context, f TransactionFilter) ([]Tr
 
 	query := `
 		SELECT tr.id, tr.amount, tr.type, tr.category_id, tr.date, tr.note, tr.created_at,
+		       tr.original_amount, tr.original_currency, tr.exchange_rate,
 		       c.name, c.color, c.icon
 		FROM transactions tr
 		JOIN categories c ON c.id = tr.category_id
@@ -241,6 +242,7 @@ func (s *Store) ListTransactions(ctx context.Context, f TransactionFilter) ([]Tr
 		var createdAtRaw string
 		if err := rows.Scan(
 			&tr.ID, &tr.Amount, &tr.Type, &tr.CategoryID, &tr.Date, &tr.Note, &createdAtRaw,
+			&tr.OriginalAmount, &tr.OriginalCurrency, &tr.ExchangeRate,
 			&tr.CategoryName, &tr.CategoryColor, &tr.CategoryIcon,
 		); err != nil {
 			return nil, fmt.Errorf("scan transaction: %w", err)
@@ -312,10 +314,16 @@ func (s *Store) CreateTransaction(ctx context.Context, t Transaction, tagIDs []i
 		_ = tx.Rollback()
 	}()
 
+	exRate := t.ExchangeRate
+	if exRate <= 0 {
+		exRate = 1.0
+	}
 	res, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO transactions (amount, type, category_id, date, note) VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO transactions (amount, type, category_id, date, note, original_amount, original_currency, exchange_rate)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
+		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("insert transaction: %w", err)
@@ -355,12 +363,14 @@ func (s *Store) GetTransaction(ctx context.Context, id int64) (Transaction, erro
 	var createdAtRaw string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT tr.id, tr.amount, tr.type, tr.category_id, tr.date, tr.note, tr.created_at,
+		       tr.original_amount, tr.original_currency, tr.exchange_rate,
 		       c.name, c.color, c.icon
 		FROM transactions tr
 		JOIN categories c ON c.id = tr.category_id
 		WHERE tr.id = ?
 	`, id).Scan(
 		&tr.ID, &tr.Amount, &tr.Type, &tr.CategoryID, &tr.Date, &tr.Note, &createdAtRaw,
+		&tr.OriginalAmount, &tr.OriginalCurrency, &tr.ExchangeRate,
 		&tr.CategoryName, &tr.CategoryColor, &tr.CategoryIcon,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

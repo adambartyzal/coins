@@ -295,7 +295,7 @@ func (h *Handler) buildBarChart(
 			cf := byKey[key]
 			maxVal = max3(maxVal, cf.Income, cf.Expense)
 			dayTitle := d.Format("Mon, Jan 2")
-			bars = append(bars, makeBarItem(d.Format("Mon"), d.Format("2"), dayTitle, cf.Income, cf.Expense))
+			bars = append(bars, h.makeBarItem(d.Format("Mon"), d.Format("2"), dayTitle, cf.Income, cf.Expense))
 		}
 		applyBarHeights(bars, maxVal)
 		return bars, "Income vs. Expenses (Selected Week)", maxVal, false, nil
@@ -313,7 +313,7 @@ func (h *Handler) buildBarChart(
 			key := d.Format("2006-01")
 			cf := byKey[key]
 			maxVal = max3(maxVal, cf.Income, cf.Expense)
-			bars = append(bars, makeBarItem(d.Format("Jan"), "", d.Format("January 2006"), cf.Income, cf.Expense))
+			bars = append(bars, h.makeBarItem(d.Format("Jan"), "", d.Format("January 2006"), cf.Income, cf.Expense))
 		}
 		applyBarHeights(bars, maxVal)
 		return bars, fmt.Sprintf("Income vs. Expenses (%d)", anchor.Year()), maxVal, true, nil
@@ -346,25 +346,28 @@ func (h *Handler) buildBarChart(
 			label := fmt.Sprintf("W%d", i+1)
 			subLabel := fmt.Sprintf("%d–%d", rg[0], rg[1])
 			title := fmt.Sprintf("%s %d–%d, %d", monthShort, rg[0], rg[1], anchor.Year())
-			bars = append(bars, makeBarItem(label, subLabel, title, inc, exp))
+			bars = append(bars, h.makeBarItem(label, subLabel, title, inc, exp))
 		}
 		applyBarHeights(bars, maxVal)
 		return bars, fmt.Sprintf("Income vs. Expenses (%s)", anchor.Format("January 2006")), maxVal, false, nil
 	}
 }
 
-func makeBarItem(label, subLabel, title string, income, expense int64) BarItem {
+func (h *Handler) makeBarItem(label, subLabel, title string, income, expense int64) BarItem {
+	cur, rate := h.displayCurrency()
+	incFmt := FormatMoneyWith(scaleCents(income, rate), cur)
+	expFmt := FormatMoneyWith(scaleCents(expense, rate), cur)
 	return BarItem{
 		Label:            label,
 		SubLabel:         subLabel,
 		Income:           income,
-		FormattedIncome:  FormatMoney(income),
+		FormattedIncome:  incFmt,
 		HasIncome:        income > 0,
-		IncomeTooltip:    fmt.Sprintf("%s — Income: %s", title, FormatMoney(income)),
+		IncomeTooltip:    fmt.Sprintf("%s — Income: %s", title, incFmt),
 		Expense:          expense,
-		FormattedExpense: FormatMoney(expense),
+		FormattedExpense: expFmt,
 		HasExpense:       expense > 0,
-		ExpenseTooltip:   fmt.Sprintf("%s — Expenses: %s", title, FormatMoney(expense)),
+		ExpenseTooltip:   fmt.Sprintf("%s — Expenses: %s", title, expFmt),
 	}
 }
 
