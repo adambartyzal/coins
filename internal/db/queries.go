@@ -11,12 +11,13 @@ import (
 
 // --- Categories ---
 
-// ListCategories returns all categories, optionally filtered by type ("expense" or "income").
+// ListCategories returns all categories for the current user, optionally filtered by type.
 func (s *Store) ListCategories(ctx context.Context, catType string) ([]Category, error) {
-	query := `SELECT id, name, type, color, icon, monthly_budget FROM categories`
-	var args []any
+	uid := UserIDFromContext(ctx)
+	query := `SELECT id, name, type, color, icon, monthly_budget FROM categories WHERE user_id = ?`
+	args := []any{uid}
 	if catType != "" {
-		query += ` WHERE type = ?`
+		query += ` AND type = ?`
 		args = append(args, catType)
 	}
 	query += ` ORDER BY type ASC, name ASC`
@@ -38,13 +39,14 @@ func (s *Store) ListCategories(ctx context.Context, catType string) ([]Category,
 	return categories, rows.Err()
 }
 
-// GetCategory retrieves a single category by ID.
+// GetCategory retrieves a single category by ID for the current user.
 func (s *Store) GetCategory(ctx context.Context, id int64) (Category, error) {
+	uid := UserIDFromContext(ctx)
 	var c Category
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, name, type, color, icon, monthly_budget FROM categories WHERE id = ?`,
-		id,
+		`SELECT id, name, type, color, icon, monthly_budget FROM categories WHERE id = ? AND user_id = ?`,
+		id, uid,
 	).Scan(&c.ID, &c.Name, &c.Type, &c.Color, &c.Icon, &c.MonthlyBudget)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Category{}, ErrNotFound
@@ -55,12 +57,13 @@ func (s *Store) GetCategory(ctx context.Context, id int64) (Category, error) {
 	return c, nil
 }
 
-// CreateCategory inserts a new category and returns its ID.
+// CreateCategory inserts a new category for the current user and returns its ID.
 func (s *Store) CreateCategory(ctx context.Context, c Category) (int64, error) {
+	uid := UserIDFromContext(ctx)
 	res, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO categories (name, type, color, icon, monthly_budget) VALUES (?, ?, ?, ?, ?)`,
-		strings.TrimSpace(c.Name), c.Type, c.Color, strings.TrimSpace(c.Icon), c.MonthlyBudget,
+		`INSERT INTO categories (user_id, name, type, color, icon, monthly_budget) VALUES (?, ?, ?, ?, ?, ?)`,
+		uid, strings.TrimSpace(c.Name), c.Type, c.Color, strings.TrimSpace(c.Icon), c.MonthlyBudget,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("create category: %w", err)
@@ -68,12 +71,13 @@ func (s *Store) CreateCategory(ctx context.Context, c Category) (int64, error) {
 	return res.LastInsertId()
 }
 
-// UpdateCategory updates an existing category's editable fields.
+// UpdateCategory updates an existing category's editable fields for the current user.
 func (s *Store) UpdateCategory(ctx context.Context, c Category) error {
+	uid := UserIDFromContext(ctx)
 	res, err := s.db.ExecContext(
 		ctx,
-		`UPDATE categories SET name = ?, color = ?, icon = ?, monthly_budget = ? WHERE id = ?`,
-		strings.TrimSpace(c.Name), c.Color, strings.TrimSpace(c.Icon), c.MonthlyBudget, c.ID,
+		`UPDATE categories SET name = ?, color = ?, icon = ?, monthly_budget = ? WHERE id = ? AND user_id = ?`,
+		strings.TrimSpace(c.Name), c.Color, strings.TrimSpace(c.Icon), c.MonthlyBudget, c.ID, uid,
 	)
 	if err != nil {
 		return fmt.Errorf("update category: %w", err)
@@ -90,11 +94,12 @@ func (s *Store) UpdateCategory(ctx context.Context, c Category) error {
 
 // DeleteCategory deletes a category if it has no associated transactions or recurring rules.
 func (s *Store) DeleteCategory(ctx context.Context, id int64) error {
+	uid := UserIDFromContext(ctx)
 	var txCount int
 	if err := s.db.QueryRowContext(
 		ctx,
-		`SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = ?) + (SELECT COUNT(*) FROM recurring_rules WHERE category_id = ?)`,
-		id, id,
+		`SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = ? AND user_id = ?) + (SELECT COUNT(*) FROM recurring_rules WHERE category_id = ? AND user_id = ?)`,
+		id, uid, id, uid,
 	).Scan(&txCount); err != nil {
 		return fmt.Errorf("check category usage: %w", err)
 	}
@@ -102,7 +107,7 @@ func (s *Store) DeleteCategory(ctx context.Context, id int64) error {
 		return ErrCategoryInUse
 	}
 
-	res, err := s.db.ExecContext(ctx, `DELETE FROM categories WHERE id = ?`, id)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM categories WHERE id = ? AND user_id = ?`, id, uid)
 	if err != nil {
 		return fmt.Errorf("delete category: %w", err)
 	}
@@ -118,15 +123,17 @@ func (s *Store) DeleteCategory(ctx context.Context, id int64) error {
 
 // --- Tags ---
 
-// ListTags returns all tags ordered by name along with their transaction counts.
+// ListTags returns all tags for the current user ordered by name along with their transaction counts.
 func (s *Store) ListTags(ctx context.Context) ([]Tag, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT t.id, t.name, COUNT(tt.transaction_id) AS tx_count
 		FROM tags t
 		LEFT JOIN transaction_tags tt ON tt.tag_id = t.id
+		WHERE t.user_id = ?
 		GROUP BY t.id, t.name
 		ORDER BY t.name ASC
-	`)
+	`, uid)
 	if err != nil {
 		return nil, fmt.Errorf("list tags: %w", err)
 	}
@@ -143,10 +150,11 @@ func (s *Store) ListTags(ctx context.Context) ([]Tag, error) {
 	return tags, rows.Err()
 }
 
-// CreateTag creates a new unique tag and returns its ID.
+// CreateTag creates a new unique tag for the current user and returns its ID.
 func (s *Store) CreateTag(ctx context.Context, name string) (int64, error) {
+	uid := UserIDFromContext(ctx)
 	name = strings.TrimSpace(name)
-	res, err := s.db.ExecContext(ctx, `INSERT INTO tags (name) VALUES (?)`, name)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO tags (user_id, name) VALUES (?, ?)`, uid, name)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return 0, ErrDuplicateTag
@@ -156,13 +164,14 @@ func (s *Store) CreateTag(ctx context.Context, name string) (int64, error) {
 	return res.LastInsertId()
 }
 
-// DeleteTag deletes a tag only if it is not assigned to any transactions.
+// DeleteTag deletes a tag only if it belongs to the current user and is not assigned to any transactions.
 func (s *Store) DeleteTag(ctx context.Context, id int64) error {
+	uid := UserIDFromContext(ctx)
 	var count int
 	if err := s.db.QueryRowContext(
 		ctx,
-		`SELECT COUNT(*) FROM transaction_tags WHERE tag_id = ?`,
-		id,
+		`SELECT COUNT(*) FROM transaction_tags tt JOIN tags t ON t.id = tt.tag_id WHERE tt.tag_id = ? AND t.user_id = ?`,
+		id, uid,
 	).Scan(&count); err != nil {
 		return fmt.Errorf("check tag usage: %w", err)
 	}
@@ -170,7 +179,7 @@ func (s *Store) DeleteTag(ctx context.Context, id int64) error {
 		return ErrTagInUse
 	}
 
-	res, err := s.db.ExecContext(ctx, `DELETE FROM tags WHERE id = ?`, id)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM tags WHERE id = ? AND user_id = ?`, id, uid)
 	if err != nil {
 		return fmt.Errorf("delete tag: %w", err)
 	}
@@ -186,11 +195,12 @@ func (s *Store) DeleteTag(ctx context.Context, id int64) error {
 
 // --- Transactions ---
 
-// ListTransactions returns transactions matching the filter, ordered newest first,
+// ListTransactions returns transactions matching the filter for the current user, ordered newest first,
 // with category details and assigned tags populated.
 func (s *Store) ListTransactions(ctx context.Context, f TransactionFilter) ([]Transaction, error) {
-	var where []string
-	var args []any
+	uid := UserIDFromContext(ctx)
+	where := []string{"tr.user_id = ?"}
+	args := []any{uid}
 
 	if f.CategoryID > 0 {
 		where = append(where, "tr.category_id = ?")
@@ -328,8 +338,9 @@ func (s *Store) loadTagsForTransactions(ctx context.Context, txIDs []int64) (map
 	return result, rows.Err()
 }
 
-// CreateTransaction inserts a transaction and links the given tag IDs atomically.
+// CreateTransaction inserts a transaction for the current user and links the given tag IDs atomically.
 func (s *Store) CreateTransaction(ctx context.Context, t Transaction, tagIDs []int64) (int64, error) {
+	uid := UserIDFromContext(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin create transaction: %w", err)
@@ -344,9 +355,9 @@ func (s *Store) CreateTransaction(ctx context.Context, t Transaction, tagIDs []i
 	}
 	res, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO transactions (amount, type, category_id, date, note, original_amount, original_currency, exchange_rate)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
+		`INSERT INTO transactions (user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		uid, t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
 		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate,
 	)
 	if err != nil {
@@ -381,8 +392,9 @@ func (s *Store) CreateTransaction(ctx context.Context, t Transaction, tagIDs []i
 	return txID, nil
 }
 
-// GetTransaction retrieves a single transaction by ID along with category details and tags.
+// GetTransaction retrieves a single transaction by ID for the current user along with category details and tags.
 func (s *Store) GetTransaction(ctx context.Context, id int64) (Transaction, error) {
+	uid := UserIDFromContext(ctx)
 	var tr Transaction
 	var createdAtRaw string
 	err := s.db.QueryRowContext(ctx, `
@@ -391,8 +403,8 @@ func (s *Store) GetTransaction(ctx context.Context, id int64) (Transaction, erro
 		       c.name, c.color, c.icon
 		FROM transactions tr
 		JOIN categories c ON c.id = tr.category_id
-		WHERE tr.id = ?
-	`, id).Scan(
+		WHERE tr.id = ? AND tr.user_id = ?
+	`, id, uid).Scan(
 		&tr.ID, &tr.Amount, &tr.Type, &tr.CategoryID, &tr.Date, &tr.Note, &createdAtRaw,
 		&tr.OriginalAmount, &tr.OriginalCurrency, &tr.ExchangeRate,
 		&tr.CategoryName, &tr.CategoryColor, &tr.CategoryIcon,
@@ -413,8 +425,9 @@ func (s *Store) GetTransaction(ctx context.Context, id int64) (Transaction, erro
 	return tr, nil
 }
 
-// UpdateTransaction updates an existing transaction and replaces its assigned tags atomically.
+// UpdateTransaction updates an existing transaction for the current user and replaces its assigned tags atomically.
 func (s *Store) UpdateTransaction(ctx context.Context, t Transaction, tagIDs []int64) error {
+	uid := UserIDFromContext(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin update transaction: %w", err)
@@ -432,9 +445,9 @@ func (s *Store) UpdateTransaction(ctx context.Context, t Transaction, tagIDs []i
 		`UPDATE transactions
 		 SET amount = ?, type = ?, category_id = ?, date = ?, note = ?,
 		     original_amount = ?, original_currency = ?, exchange_rate = ?
-		 WHERE id = ?`,
+		 WHERE id = ? AND user_id = ?`,
 		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
-		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate, t.ID,
+		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate, t.ID, uid,
 	)
 	if err != nil {
 		return fmt.Errorf("update transaction: %w", err)
@@ -475,9 +488,10 @@ func (s *Store) UpdateTransaction(ctx context.Context, t Transaction, tagIDs []i
 	return nil
 }
 
-// DeleteTransaction deletes a transaction (and cascades to transaction_tags).
+// DeleteTransaction deletes a transaction for the current user (and cascades to transaction_tags).
 func (s *Store) DeleteTransaction(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM transactions WHERE id = ?`, id)
+	uid := UserIDFromContext(ctx)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM transactions WHERE id = ? AND user_id = ?`, id, uid)
 	if err != nil {
 		return fmt.Errorf("delete transaction: %w", err)
 	}
@@ -495,14 +509,15 @@ func (s *Store) DeleteTransaction(ctx context.Context, id int64) error {
 
 // GetPeriodSummary returns total income, total expenses, and net balance for [startDate, endDate].
 func (s *Store) GetPeriodSummary(ctx context.Context, startDate, endDate string) (PeriodSummary, error) {
+	uid := UserIDFromContext(ctx)
 	var summary PeriodSummary
 	err := s.db.QueryRowContext(ctx, `
 		SELECT
 			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)
 		FROM transactions
-		WHERE date >= ? AND date <= ?
-	`, startDate, endDate).Scan(&summary.TotalIncome, &summary.TotalExpense)
+		WHERE user_id = ? AND date >= ? AND date <= ?
+	`, uid, startDate, endDate).Scan(&summary.TotalIncome, &summary.TotalExpense)
 	if err != nil {
 		return PeriodSummary{}, fmt.Errorf("get period summary: %w", err)
 	}
@@ -512,14 +527,15 @@ func (s *Store) GetPeriodSummary(ctx context.Context, startDate, endDate string)
 
 // GetExpenseBreakdownByCategory returns expense totals grouped by category for [startDate, endDate].
 func (s *Store) GetExpenseBreakdownByCategory(ctx context.Context, startDate, endDate string) ([]CategoryBreakdown, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.name, c.color, c.icon, SUM(tr.amount) AS total
 		FROM transactions tr
 		JOIN categories c ON c.id = tr.category_id
-		WHERE tr.type = 'expense' AND tr.date >= ? AND tr.date <= ?
+		WHERE tr.user_id = ? AND tr.type = 'expense' AND tr.date >= ? AND tr.date <= ?
 		GROUP BY c.id, c.name, c.color, c.icon
 		ORDER BY total DESC, c.name ASC
-	`, startDate, endDate)
+	`, uid, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("get expense breakdown: %w", err)
 	}
@@ -549,16 +565,17 @@ func (s *Store) GetExpenseBreakdownByCategory(ctx context.Context, startDate, en
 
 // GetCashflowByDay returns daily income and expense totals (key = YYYY-MM-DD) within [startDate, endDate].
 func (s *Store) GetCashflowByDay(ctx context.Context, startDate, endDate string) ([]CashflowPoint, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			date,
 			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)
 		FROM transactions
-		WHERE date >= ? AND date <= ?
+		WHERE user_id = ? AND date >= ? AND date <= ?
 		GROUP BY date
 		ORDER BY date ASC
-	`, startDate, endDate)
+	`, uid, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("get cashflow by day: %w", err)
 	}
@@ -577,16 +594,17 @@ func (s *Store) GetCashflowByDay(ctx context.Context, startDate, endDate string)
 
 // GetCashflowByMonth returns monthly income and expense totals (key = YYYY-MM) within [startDate, endDate].
 func (s *Store) GetCashflowByMonth(ctx context.Context, startDate, endDate string) ([]CashflowPoint, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			substr(date, 1, 7) AS ym,
 			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)
 		FROM transactions
-		WHERE date >= ? AND date <= ?
+		WHERE user_id = ? AND date >= ? AND date <= ?
 		GROUP BY ym
 		ORDER BY ym ASC
-	`, startDate, endDate)
+	`, uid, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("get cashflow by month: %w", err)
 	}
@@ -605,13 +623,14 @@ func (s *Store) GetCashflowByMonth(ctx context.Context, startDate, endDate strin
 
 // GetExpensesByDay returns daily expense totals (key = YYYY-MM-DD) within [startDate, endDate].
 func (s *Store) GetExpensesByDay(ctx context.Context, startDate, endDate string) ([]TimeSeriesPoint, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT date, SUM(amount)
 		FROM transactions
-		WHERE type = 'expense' AND date >= ? AND date <= ?
+		WHERE user_id = ? AND type = 'expense' AND date >= ? AND date <= ?
 		GROUP BY date
 		ORDER BY date ASC
-	`, startDate, endDate)
+	`, uid, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("get expenses by day: %w", err)
 	}
@@ -628,13 +647,15 @@ func (s *Store) GetExpensesByDay(ctx context.Context, startDate, endDate string)
 	return points, rows.Err()
 }
 
-// ListTransactionMonths returns all distinct YYYY-MM months present in transactions, newest first.
+// ListTransactionMonths returns all distinct YYYY-MM months present in transactions for the current user, newest first.
 func (s *Store) ListTransactionMonths(ctx context.Context) ([]string, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT substr(date, 1, 7) AS ym
 		FROM transactions
+		WHERE user_id = ?
 		ORDER BY ym DESC
-	`)
+	`, uid)
 	if err != nil {
 		return nil, fmt.Errorf("list transaction months: %w", err)
 	}
@@ -653,13 +674,14 @@ func (s *Store) ListTransactionMonths(ctx context.Context) ([]string, error) {
 
 // GetExpensesByMonth returns monthly expense totals (key = YYYY-MM) within [startDate, endDate].
 func (s *Store) GetExpensesByMonth(ctx context.Context, startDate, endDate string) ([]TimeSeriesPoint, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT substr(date, 1, 7) AS ym, SUM(amount)
 		FROM transactions
-		WHERE type = 'expense' AND date >= ? AND date <= ?
+		WHERE user_id = ? AND type = 'expense' AND date >= ? AND date <= ?
 		GROUP BY ym
 		ORDER BY ym ASC
-	`, startDate, endDate)
+	`, uid, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("get expenses by month: %w", err)
 	}
@@ -677,8 +699,9 @@ func (s *Store) GetExpensesByMonth(ctx context.Context, startDate, endDate strin
 }
 
 // GetBudgetStatuses returns monthly budget progress for all categories with monthly_budget > 0
-// for the given YYYY-MM month.
+// for the given YYYY-MM month and current user.
 func (s *Store) GetBudgetStatuses(ctx context.Context, month string) ([]BudgetStatus, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			c.id,
@@ -688,11 +711,11 @@ func (s *Store) GetBudgetStatuses(ctx context.Context, month string) ([]BudgetSt
 			c.monthly_budget,
 			COALESCE(SUM(CASE WHEN tr.type = 'expense' AND substr(tr.date, 1, 7) = ? THEN tr.amount ELSE 0 END), 0) AS spent
 		FROM categories c
-		LEFT JOIN transactions tr ON tr.category_id = c.id
-		WHERE c.monthly_budget > 0
+		LEFT JOIN transactions tr ON tr.category_id = c.id AND tr.user_id = c.user_id
+		WHERE c.user_id = ? AND c.monthly_budget > 0
 		GROUP BY c.id, c.name, c.color, c.icon, c.monthly_budget
 		ORDER BY c.name ASC
-	`, month)
+	`, month, uid)
 	if err != nil {
 		return nil, fmt.Errorf("get budget statuses: %w", err)
 	}

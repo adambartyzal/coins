@@ -9,15 +9,17 @@ import (
 
 const maxCatchupPerRule = 120
 
-// ListRecurringRules returns all recurring rules (active first, then by next_date).
+// ListRecurringRules returns all recurring rules for the current user (active first, then by next_date).
 func (s *Store) ListRecurringRules(ctx context.Context) ([]RecurringRule, error) {
+	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT r.id, r.amount, r.type, r.category_id, r.frequency, r.next_date, r.end_date,
 		       r.note, r.active, r.created_at, c.name, c.color, c.icon
 		FROM recurring_rules r
 		JOIN categories c ON c.id = r.category_id
+		WHERE r.user_id = ?
 		ORDER BY r.active DESC, r.next_date ASC, r.id DESC
-	`)
+	`, uid)
 	if err != nil {
 		return nil, fmt.Errorf("list recurring rules: %w", err)
 	}
@@ -93,8 +95,9 @@ func (s *Store) loadTagsForRecurringRules(ctx context.Context, ruleIDs []int64) 
 	return result, rows.Err()
 }
 
-// CreateRecurringRule inserts a new recurring rule and links its tags atomically.
+// CreateRecurringRule inserts a new recurring rule for the current user and links its tags atomically.
 func (s *Store) CreateRecurringRule(ctx context.Context, r RecurringRule, tagIDs []int64) (int64, error) {
+	uid := UserIDFromContext(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin create recurring rule: %w", err)
@@ -110,9 +113,9 @@ func (s *Store) CreateRecurringRule(ctx context.Context, r RecurringRule, tagIDs
 
 	res, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO recurring_rules (amount, type, category_id, frequency, next_date, end_date, note, active)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt,
+		`INSERT INTO recurring_rules (user_id, amount, type, category_id, frequency, next_date, end_date, note, active)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		uid, r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("insert recurring rule: %w", err)
@@ -146,8 +149,9 @@ func (s *Store) CreateRecurringRule(ctx context.Context, r RecurringRule, tagIDs
 	return ruleID, nil
 }
 
-// GetRecurringRule retrieves a single recurring rule by ID with category info and tags.
+// GetRecurringRule retrieves a single recurring rule by ID for the current user with category info and tags.
 func (s *Store) GetRecurringRule(ctx context.Context, id int64) (RecurringRule, error) {
+	uid := UserIDFromContext(ctx)
 	var r RecurringRule
 	var activeInt int
 	var createdAtRaw string
@@ -156,8 +160,8 @@ func (s *Store) GetRecurringRule(ctx context.Context, id int64) (RecurringRule, 
 		       r.note, r.active, r.created_at, c.name, c.color, c.icon
 		FROM recurring_rules r
 		JOIN categories c ON c.id = r.category_id
-		WHERE r.id = ?
-	`, id).Scan(
+		WHERE r.id = ? AND r.user_id = ?
+	`, id, uid).Scan(
 		&r.ID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate,
 		&r.Note, &activeInt, &createdAtRaw, &r.CategoryName, &r.CategoryColor, &r.CategoryIcon,
 	)
@@ -178,8 +182,9 @@ func (s *Store) GetRecurringRule(ctx context.Context, id int64) (RecurringRule, 
 	return r, nil
 }
 
-// UpdateRecurringRule updates an existing recurring rule and replaces its assigned tags atomically.
+// UpdateRecurringRule updates an existing recurring rule for the current user and replaces its assigned tags atomically.
 func (s *Store) UpdateRecurringRule(ctx context.Context, r RecurringRule, tagIDs []int64) error {
+	uid := UserIDFromContext(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin update recurring rule: %w", err)
@@ -197,8 +202,8 @@ func (s *Store) UpdateRecurringRule(ctx context.Context, r RecurringRule, tagIDs
 		ctx,
 		`UPDATE recurring_rules
 		 SET amount = ?, type = ?, category_id = ?, frequency = ?, next_date = ?, end_date = ?, note = ?, active = ?
-		 WHERE id = ?`,
-		r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt, r.ID,
+		 WHERE id = ? AND user_id = ?`,
+		r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt, r.ID, uid,
 	)
 	if err != nil {
 		return fmt.Errorf("update recurring rule: %w", err)
@@ -241,10 +246,11 @@ func (s *Store) UpdateRecurringRule(ctx context.Context, r RecurringRule, tagIDs
 
 // ToggleRecurringRule flips a recurring rule's active state between active and paused.
 func (s *Store) ToggleRecurringRule(ctx context.Context, id int64) error {
+	uid := UserIDFromContext(ctx)
 	res, err := s.db.ExecContext(
 		ctx,
-		`UPDATE recurring_rules SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END WHERE id = ?`,
-		id,
+		`UPDATE recurring_rules SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END WHERE id = ? AND user_id = ?`,
+		id, uid,
 	)
 	if err != nil {
 		return fmt.Errorf("toggle recurring rule: %w", err)
@@ -259,9 +265,10 @@ func (s *Store) ToggleRecurringRule(ctx context.Context, id int64) error {
 	return nil
 }
 
-// DeleteRecurringRule deletes a recurring rule (already-generated transactions are preserved).
+// DeleteRecurringRule deletes a recurring rule for the current user (already-generated transactions are preserved).
 func (s *Store) DeleteRecurringRule(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM recurring_rules WHERE id = ?`, id)
+	uid := UserIDFromContext(ctx)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM recurring_rules WHERE id = ? AND user_id = ?`, id, uid)
 	if err != nil {
 		return fmt.Errorf("delete recurring rule: %w", err)
 	}
@@ -276,8 +283,9 @@ func (s *Store) DeleteRecurringRule(ctx context.Context, id int64) error {
 }
 
 // ProcessDueRecurring generates transactions for all active recurring rules whose next_date <= today (YYYY-MM-DD).
-// Returns the number of newly created transactions.
+// When ctx carries a user ID (> 0), only that user's rules are processed; otherwise all due rules are processed.
 func (s *Store) ProcessDueRecurring(ctx context.Context, today string) (int, error) {
+	uid := UserIDFromContext(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin process recurring: %w", err)
@@ -286,20 +294,31 @@ func (s *Store) ProcessDueRecurring(ctx context.Context, today string) (int, err
 		_ = tx.Rollback()
 	}()
 
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id, amount, type, category_id, frequency, next_date, end_date, note
+	query := `
+		SELECT id, user_id, amount, type, category_id, frequency, next_date, end_date, note
 		FROM recurring_rules
 		WHERE active = 1 AND next_date <= ?
-		ORDER BY next_date ASC, id ASC
-	`, today)
+	`
+	args := []any{today}
+	if uid > 0 {
+		query += ` AND user_id = ?`
+		args = append(args, uid)
+	}
+	query += ` ORDER BY next_date ASC, id ASC`
+
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, fmt.Errorf("query due recurring rules: %w", err)
 	}
 
-	var due []RecurringRule
+	type dueRule struct {
+		RecurringRule
+		userID int64
+	}
+	var due []dueRule
 	for rows.Next() {
-		var r RecurringRule
-		if err := rows.Scan(&r.ID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate, &r.Note); err != nil {
+		var r dueRule
+		if err := rows.Scan(&r.ID, &r.userID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate, &r.Note); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("scan due recurring rule: %w", err)
 		}
@@ -343,8 +362,8 @@ func (s *Store) ProcessDueRecurring(ctx context.Context, today string) (int, err
 
 			res, err := tx.ExecContext(
 				ctx,
-				`INSERT INTO transactions (amount, type, category_id, date, note) VALUES (?, ?, ?, ?, ?)`,
-				r.Amount, r.Type, r.CategoryID, nextDate, r.Note,
+				`INSERT INTO transactions (user_id, amount, type, category_id, date, note) VALUES (?, ?, ?, ?, ?, ?)`,
+				r.userID, r.Amount, r.Type, r.CategoryID, nextDate, r.Note,
 			)
 			if err != nil {
 				return 0, fmt.Errorf("insert recurring transaction: %w", err)

@@ -187,6 +187,7 @@ func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	activeCur, _ := h.displayCurrency(ctx)
 	h.render(w, r, "transaction_new.html", PageData{
 		Title:     "Add Transaction",
 		ActiveNav: "add",
@@ -195,7 +196,7 @@ func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
 			IncomeCategories:  opts.IncomeCategories,
 			Tags:              opts.Tags,
 			Currencies:        currencies,
-			ActiveCurrency:    h.activeCurrency(),
+			ActiveCurrency:    activeCur,
 			Today:             todayISO(),
 		},
 	})
@@ -209,7 +210,8 @@ func (h *Handler) HandleCreateTransaction(w http.ResponseWriter, r *http.Request
 	}
 
 	redirectTo := safeRedirectTarget(r.FormValue("redirect"), "/")
-	tx, tagIDs, conversionNote, errMsg := h.parseTransactionForm(r, h.activeCurrency().Code, true)
+	activeCur, _ := h.displayCurrency(r.Context())
+	tx, tagIDs, conversionNote, errMsg := h.parseTransactionForm(r, activeCur.Code, true)
 	if errMsg != "" {
 		redirectErr(w, r, redirectTo, errMsg)
 		return

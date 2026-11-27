@@ -3,11 +3,27 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 const schemaSQL = `
+CREATE TABLE IF NOT EXISTS users (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	email TEXT NOT NULL UNIQUE,
+	password_hash TEXT NOT NULL,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+	token TEXT PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	expires_at DATETIME NOT NULL,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS categories (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL DEFAULT 0,
 	name TEXT NOT NULL,
 	type TEXT NOT NULL CHECK(type IN ('expense', 'income')),
 	color TEXT NOT NULL,
@@ -17,16 +33,22 @@ CREATE TABLE IF NOT EXISTS categories (
 
 CREATE TABLE IF NOT EXISTS tags (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	name TEXT NOT NULL UNIQUE
+	user_id INTEGER NOT NULL DEFAULT 0,
+	name TEXT NOT NULL,
+	UNIQUE(user_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS transactions (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL DEFAULT 0,
 	amount INTEGER NOT NULL CHECK(amount > 0),
 	type TEXT NOT NULL CHECK(type IN ('expense', 'income')),
 	category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
 	date TEXT NOT NULL,
 	note TEXT NOT NULL DEFAULT '',
+	original_amount INTEGER NOT NULL DEFAULT 0,
+	original_currency TEXT NOT NULL DEFAULT '',
+	exchange_rate REAL NOT NULL DEFAULT 1.0,
 	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -38,6 +60,7 @@ CREATE TABLE IF NOT EXISTS transaction_tags (
 
 CREATE TABLE IF NOT EXISTS recurring_rules (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL DEFAULT 0,
 	amount INTEGER NOT NULL CHECK(amount > 0),
 	type TEXT NOT NULL CHECK(type IN ('expense', 'income')),
 	category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
@@ -67,6 +90,13 @@ CREATE TABLE IF NOT EXISTS settings (
 	value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_settings (
+	user_id INTEGER NOT NULL,
+	key TEXT NOT NULL,
+	value TEXT NOT NULL,
+	PRIMARY KEY (user_id, key)
+);
+
 CREATE TABLE IF NOT EXISTS exchange_rates (
 	date TEXT NOT NULL,
 	from_currency TEXT NOT NULL,
@@ -81,6 +111,7 @@ CREATE INDEX IF NOT EXISTS idx_transactions_category_id ON transactions(category
 CREATE INDEX IF NOT EXISTS idx_transaction_tags_tag_id ON transaction_tags(tag_id);
 CREATE INDEX IF NOT EXISTS idx_recurring_rules_due ON recurring_rules(active, next_date);
 CREATE INDEX IF NOT EXISTS idx_recurring_rules_category_id ON recurring_rules(category_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 `
 
 func (s *Store) migrate() error {
@@ -102,6 +133,10 @@ func (s *Store) migrate() error {
 		column string
 		ddl    string
 	}{
+		{"categories", "user_id", `ALTER TABLE categories ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`},
+		{"tags", "user_id", `ALTER TABLE tags ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`},
+		{"transactions", "user_id", `ALTER TABLE transactions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`},
+		{"recurring_rules", "user_id", `ALTER TABLE recurring_rules ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`},
 		{"currencies", "rate_to_base", `ALTER TABLE currencies ADD COLUMN rate_to_base REAL NOT NULL DEFAULT 1.0`},
 		{"transactions", "original_amount", `ALTER TABLE transactions ADD COLUMN original_amount INTEGER NOT NULL DEFAULT 0`},
 		{"transactions", "original_currency", `ALTER TABLE transactions ADD COLUMN original_currency TEXT NOT NULL DEFAULT ''`},
@@ -118,6 +153,14 @@ func (s *Store) migrate() error {
 			}
 		}
 	}
+
+	// Ensure user_id indexes exist after column migrations.
+	_, _ = tx.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_categories_user_id ON categories(user_id);
+		CREATE INDEX IF NOT EXISTS idx_tags_user_id ON tags(user_id);
+		CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, date);
+		CREATE INDEX IF NOT EXISTS idx_recurring_rules_user_due ON recurring_rules(user_id, active, next_date);
+	`)
 
 	// Seed default currencies and active currency setting after column migrations.
 	if _, err := tx.Exec(`
@@ -138,7 +181,52 @@ func (s *Store) migrate() error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration tx: %w", err)
 	}
+
+	// Migrate legacy tags table from global UNIQUE(name) to UNIQUE(user_id, name) if needed.
+	if err := s.migrateTagsUniqueConstraint(); err != nil {
+		return err
+	}
 	return nil
+}
+
+func (s *Store) migrateTagsUniqueConstraint() error {
+	var createSQL string
+	if err := s.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tags'`).Scan(&createSQL); err != nil {
+		return nil
+	}
+	// If the table already has UNIQUE(user_id, name), nothing to do.
+	if strings.Contains(strings.ToLower(createSQL), "unique(user_id") {
+		return nil
+	}
+
+	if _, err := s.db.Exec(`PRAGMA foreign_keys = OFF;`); err != nil {
+		return fmt.Errorf("disable fk for tags migration: %w", err)
+	}
+	defer func() {
+		_, _ = s.db.Exec(`PRAGMA foreign_keys = ON;`)
+	}()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tags migration tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`
+		CREATE TABLE tags_new (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL DEFAULT 0,
+			name TEXT NOT NULL,
+			UNIQUE(user_id, name)
+		);
+		INSERT INTO tags_new (id, user_id, name) SELECT id, user_id, name FROM tags;
+		DROP TABLE tags;
+		ALTER TABLE tags_new RENAME TO tags;
+		CREATE INDEX IF NOT EXISTS idx_tags_user_id ON tags(user_id);
+	`); err != nil {
+		return fmt.Errorf("migrate tags unique constraint: %w", err)
+	}
+	return tx.Commit()
 }
 
 func columnExistsTx(tx interface {

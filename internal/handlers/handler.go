@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"coins/internal/db"
@@ -21,10 +20,6 @@ type Handler struct {
 	store     *db.Store
 	templates map[string]*template.Template
 	fx        *fx.Converter
-
-	curMu       sync.RWMutex
-	currency    db.Currency
-	displayRate float64 // rate from BaseCurrencyCode (CZK) -> active display currency
 }
 
 // FlashMessage displays feedback after POST actions (Redirect-After-POST).
@@ -36,43 +31,25 @@ type FlashMessage struct {
 // PageData is the common envelope passed to layout.html.
 type PageData struct {
 	Title     string
-	ActiveNav string // "overview", "transactions", "categories", "tags"
+	ActiveNav string // "overview", "add", "transactions", "settings"
+	HideNav   bool
 	Flash     *FlashMessage
 	Data      any
 }
 
 // New creates a Handler and parses embedded templates paired with layout.html.
 func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
-	activeCur, err := store.GetActiveCurrency(context.Background())
-	if err != nil {
-		return nil, fmt.Errorf("load active currency: %w", err)
-	}
-
 	h := &Handler{
-		store:       store,
-		fx:          fx.NewConverter(),
-		currency:    activeCur,
-		displayRate: 1.0,
+		store: store,
+		fx:    fx.NewConverter(),
 	}
-	h.setCachedCurrency(context.Background(), activeCur)
 
-	funcMap := template.FuncMap{
-		"formatMoney": func(baseCents int64) string {
-			cur, rate := h.displayCurrency()
-			return FormatMoneyWith(scaleCents(baseCents, rate), cur)
-		},
-		"formatSignedMoney": func(baseCents int64) string {
-			cur, rate := h.displayCurrency()
-			return FormatSignedMoneyWith(scaleCents(baseCents, rate), cur)
-		},
-		"currencySymbol": func() string {
-			cur, _ := h.displayCurrency()
-			return cur.Symbol
-		},
-		"formatInputMoney": func(baseCents int64) string {
-			_, rate := h.displayCurrency()
-			return FormatInputMoney(scaleCents(baseCents, rate))
-		},
+	// Default FuncMap placeholders; per-request currency functions are bound in render().
+	baseFuncMap := template.FuncMap{
+		"formatMoney":         func(int64) string { return "" },
+		"formatSignedMoney":   func(int64) string { return "" },
+		"currencySymbol":      func() string { return "" },
+		"formatInputMoney":    FormatInputMoney,
 		"formatRawInputMoney": FormatInputMoney,
 		"formatPct": func(p float64) string {
 			return fmt.Sprintf("%.1f%%", p)
@@ -83,6 +60,8 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 	}
 
 	pages := []string{
+		"login.html",
+		"register.html",
 		"overview.html",
 		"transaction_new.html",
 		"transactions.html",
@@ -100,7 +79,7 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 		if _, err := fs.Stat(templateFS, page); err != nil {
 			continue
 		}
-		t, err := template.New("layout.html").Funcs(funcMap).ParseFS(templateFS, "layout.html", page)
+		t, err := template.New("layout.html").Funcs(baseFuncMap).ParseFS(templateFS, "layout.html", page)
 		if err != nil {
 			return nil, fmt.Errorf("parse template %s: %w", page, err)
 		}
@@ -111,35 +90,20 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 	return h, nil
 }
 
-func (h *Handler) activeCurrency() db.Currency {
-	h.curMu.RLock()
-	defer h.curMu.RUnlock()
-	return h.currency
-}
-
-func (h *Handler) displayCurrency() (db.Currency, float64) {
-	h.curMu.RLock()
-	defer h.curMu.RUnlock()
-	rate := h.displayRate
-	if rate <= 0 {
-		rate = 1.0
+func (h *Handler) displayCurrency(ctx context.Context) (db.Currency, float64) {
+	cur, err := h.store.GetActiveCurrency(ctx)
+	if err != nil {
+		cur = db.Currency{Code: db.BaseCurrencyCode, Symbol: "Kč", Position: db.CurrencyPosAfter, RateToBase: 1.0}
 	}
-	return h.currency, rate
-}
-
-func (h *Handler) setCachedCurrency(ctx context.Context, c db.Currency) {
 	rate := 1.0
-	if c.Code != db.BaseCurrencyCode {
-		if r, _, err := h.fx.GetRate(ctx, h.store, db.BaseCurrencyCode, c.Code, todayISO()); err == nil && r > 0 {
+	if cur.Code != db.BaseCurrencyCode {
+		if r, _, err := h.fx.GetRate(ctx, h.store, db.BaseCurrencyCode, cur.Code, todayISO()); err == nil && r > 0 {
 			rate = r
-		} else if c.RateToBase > 0 {
-			rate = 1.0 / c.RateToBase
+		} else if cur.RateToBase > 0 {
+			rate = 1.0 / cur.RateToBase
 		}
 	}
-	h.curMu.Lock()
-	h.currency = c
-	h.displayRate = rate
-	h.curMu.Unlock()
+	return cur, rate
 }
 
 // SetFXBaseURL overrides the exchange rate API base URL (used in tests).
@@ -155,7 +119,7 @@ func scaleCents(cents int64, rate float64) int64 {
 }
 
 func (h *Handler) toBaseCents(ctx context.Context, displayCents int64, dateStr string) int64 {
-	cur, rate := h.displayCurrency()
+	cur, rate := h.displayCurrency(ctx)
 	if cur.Code == db.BaseCurrencyCode {
 		return displayCents
 	}
@@ -175,35 +139,43 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 		http.Redirect(w, r, "/static/favicon.svg", http.StatusMovedPermanently)
 	})
 
-	mux.HandleFunc("GET /{$}", h.HandleOverview)
-	mux.HandleFunc("GET /add", h.HandleNewTransaction)
+	// Public authentication routes
+	mux.HandleFunc("GET /login", h.HandleLoginPage)
+	mux.HandleFunc("POST /login", h.HandleLogin)
+	mux.HandleFunc("GET /register", h.HandleRegisterPage)
+	mux.HandleFunc("POST /register", h.HandleRegister)
+	mux.HandleFunc("POST /logout", h.HandleLogout)
 
-	mux.HandleFunc("GET /transactions", h.HandleTransactions)
-	mux.HandleFunc("POST /transactions", h.HandleCreateTransaction)
-	mux.HandleFunc("GET /transactions/{id}/edit", h.HandleEditTransaction)
-	mux.HandleFunc("POST /transactions/{id}/update", h.HandleUpdateTransaction)
-	mux.HandleFunc("POST /transactions/{id}/delete", h.HandleDeleteTransaction)
+	// Protected application routes
+	mux.HandleFunc("GET /{$}", h.requireAuth(h.HandleOverview))
+	mux.HandleFunc("GET /add", h.requireAuth(h.HandleNewTransaction))
 
-	mux.HandleFunc("GET /recurring", h.HandleRecurring)
-	mux.HandleFunc("POST /recurring", h.HandleCreateRecurring)
-	mux.HandleFunc("GET /recurring/{id}/edit", h.HandleEditRecurring)
-	mux.HandleFunc("POST /recurring/{id}/update", h.HandleUpdateRecurring)
-	mux.HandleFunc("POST /recurring/{id}/delete", h.HandleDeleteRecurring)
+	mux.HandleFunc("GET /transactions", h.requireAuth(h.HandleTransactions))
+	mux.HandleFunc("POST /transactions", h.requireAuth(h.HandleCreateTransaction))
+	mux.HandleFunc("GET /transactions/{id}/edit", h.requireAuth(h.HandleEditTransaction))
+	mux.HandleFunc("POST /transactions/{id}/update", h.requireAuth(h.HandleUpdateTransaction))
+	mux.HandleFunc("POST /transactions/{id}/delete", h.requireAuth(h.HandleDeleteTransaction))
 
-	mux.HandleFunc("GET /categories", h.HandleCategories)
-	mux.HandleFunc("POST /categories", h.HandleCreateCategory)
-	mux.HandleFunc("POST /categories/{id}/update", h.HandleUpdateCategory)
-	mux.HandleFunc("POST /categories/{id}/delete", h.HandleDeleteCategory)
+	mux.HandleFunc("GET /recurring", h.requireAuth(h.HandleRecurring))
+	mux.HandleFunc("POST /recurring", h.requireAuth(h.HandleCreateRecurring))
+	mux.HandleFunc("GET /recurring/{id}/edit", h.requireAuth(h.HandleEditRecurring))
+	mux.HandleFunc("POST /recurring/{id}/update", h.requireAuth(h.HandleUpdateRecurring))
+	mux.HandleFunc("POST /recurring/{id}/delete", h.requireAuth(h.HandleDeleteRecurring))
 
-	mux.HandleFunc("GET /tags", h.HandleTags)
-	mux.HandleFunc("POST /tags", h.HandleCreateTag)
-	mux.HandleFunc("POST /tags/{id}/delete", h.HandleDeleteTag)
+	mux.HandleFunc("GET /categories", h.requireAuth(h.HandleCategories))
+	mux.HandleFunc("POST /categories", h.requireAuth(h.HandleCreateCategory))
+	mux.HandleFunc("POST /categories/{id}/update", h.requireAuth(h.HandleUpdateCategory))
+	mux.HandleFunc("POST /categories/{id}/delete", h.requireAuth(h.HandleDeleteCategory))
 
-	mux.HandleFunc("GET /settings", h.HandleSettings)
-	mux.HandleFunc("GET /settings/currencies", h.HandleCurrenciesSettings)
-	mux.HandleFunc("POST /settings/currency", h.HandleSetActiveCurrency)
-	mux.HandleFunc("POST /settings/currencies", h.HandleCreateCurrency)
-	mux.HandleFunc("POST /settings/currencies/{code}/delete", h.HandleDeleteCurrency)
+	mux.HandleFunc("GET /tags", h.requireAuth(h.HandleTags))
+	mux.HandleFunc("POST /tags", h.requireAuth(h.HandleCreateTag))
+	mux.HandleFunc("POST /tags/{id}/delete", h.requireAuth(h.HandleDeleteTag))
+
+	mux.HandleFunc("GET /settings", h.requireAuth(h.HandleSettings))
+	mux.HandleFunc("GET /settings/currencies", h.requireAuth(h.HandleCurrenciesSettings))
+	mux.HandleFunc("POST /settings/currency", h.requireAuth(h.HandleSetActiveCurrency))
+	mux.HandleFunc("POST /settings/currencies", h.requireAuth(h.HandleCreateCurrency))
+	mux.HandleFunc("POST /settings/currencies/{code}/delete", h.requireAuth(h.HandleDeleteCurrency))
 }
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, pd PageData) {
@@ -217,8 +189,29 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, pd
 		pd.Flash = readFlash(r)
 	}
 
+	cur, rate := h.displayCurrency(r.Context())
+	cloned, err := t.Clone()
+	if err != nil {
+		http.Error(w, "Failed to prepare template: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	cloned.Funcs(template.FuncMap{
+		"formatMoney": func(baseCents int64) string {
+			return FormatMoneyWith(scaleCents(baseCents, rate), cur)
+		},
+		"formatSignedMoney": func(baseCents int64) string {
+			return FormatSignedMoneyWith(scaleCents(baseCents, rate), cur)
+		},
+		"currencySymbol": func() string {
+			return cur.Symbol
+		},
+		"formatInputMoney": func(baseCents int64) string {
+			return FormatInputMoney(scaleCents(baseCents, rate))
+		},
+	})
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.ExecuteTemplate(w, "layout.html", pd); err != nil {
+	if err := cloned.ExecuteTemplate(w, "layout.html", pd); err != nil {
 		http.Error(w, "Failed to render page: "+err.Error(), http.StatusInternalServerError)
 	}
 }

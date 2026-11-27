@@ -1,18 +1,41 @@
 package handlers_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"coins/internal/db"
 	"coins/internal/handlers"
 )
 
-func newTestMux(t *testing.T) (*http.ServeMux, *db.Store) {
+type testEnv struct {
+	mux     *http.ServeMux
+	store   *db.Store
+	handler *handlers.Handler
+	user    db.User
+	cookie  *http.Cookie
+}
+
+func (e *testEnv) userCtx(t *testing.T) context.Context {
+	return db.WithUserID(t.Context(), e.user.ID)
+}
+
+func (e *testEnv) do(req *http.Request) *httptest.ResponseRecorder {
+	if e.cookie != nil {
+		req.AddCookie(e.cookie)
+	}
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	store, err := db.Open(":memory:")
 	if err != nil {
@@ -20,17 +43,34 @@ func newTestMux(t *testing.T) (*http.ServeMux, *db.Store) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
+	// Register first user (automatically claims seeded sample data).
+	user, err := store.CreateUser(t.Context(), "adam@example.com", "secret123")
+	if err != nil {
+		t.Fatalf("CreateUser failed: %v", err)
+	}
+	token, err := store.CreateSession(t.Context(), user.ID, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateSession failed: %v", err)
+	}
+
 	h, err := handlers.New(store, os.DirFS("../../web/templates"))
 	if err != nil {
 		t.Fatalf("handlers.New() failed: %v", err)
 	}
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux, os.DirFS("../../web/static"))
-	return mux, store
+
+	return &testEnv{
+		mux:     mux,
+		store:   store,
+		handler: h,
+		user:    user,
+		cookie:  &http.Cookie{Name: "coins_session", Value: token},
+	}
 }
 
 func TestOverviewPeriodsRenderZeroJSChartsAndBudgets(t *testing.T) {
-	mux, _ := newTestMux(t)
+	env := newTestEnv(t)
 
 	for _, path := range []string{
 		"/",
@@ -38,17 +78,14 @@ func TestOverviewPeriodsRenderZeroJSChartsAndBudgets(t *testing.T) {
 		"/?period=month",
 		"/?period=year",
 	} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-
+		rec := env.do(httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s returned status %d: %s", path, rec.Code, rec.Body.String())
 		}
 		body := rec.Body.String()
 
 		if strings.Contains(body, "ZgotmplZ") {
-			t.Fatalf("GET %s contains ZgotmplZ (unsafe CSS/HTML template escaping)", path)
+			t.Fatalf("GET %s contains ZgotmplZ", path)
 		}
 		if strings.Contains(strings.ToLower(body), "<script") {
 			t.Fatalf("GET %s must not contain any <script> tags", path)
@@ -66,9 +103,9 @@ func TestOverviewPeriodsRenderZeroJSChartsAndBudgets(t *testing.T) {
 }
 
 func TestQuickTransactionPostAndRedirect(t *testing.T) {
-	mux, store := newTestMux(t)
+	env := newTestEnv(t)
 
-	cats, err := store.ListCategories(t.Context(), db.TypeExpense)
+	cats, err := env.store.ListCategories(env.userCtx(t), db.TypeExpense)
 	if err != nil || len(cats) == 0 {
 		t.Fatalf("ListCategories failed: %v", err)
 	}
@@ -76,7 +113,7 @@ func TestQuickTransactionPostAndRedirect(t *testing.T) {
 	form := url.Values{
 		"type":        {"expense"},
 		"amount":      {"12.50"},
-		"category_id": {strings.TrimSpace(strconvFormatInt(cats[0].ID))},
+		"category_id": {strconvFormatInt(cats[0].ID)},
 		"date":        {"2026-11-25"},
 		"note":        {"Test espresso"},
 		"redirect":    {"/?period=month&date=2026-11"},
@@ -84,8 +121,7 @@ func TestQuickTransactionPostAndRedirect(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/transactions", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	rec := env.do(req)
 
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /transactions returned status %d, expected 303", rec.Code)
@@ -97,12 +133,9 @@ func TestQuickTransactionPostAndRedirect(t *testing.T) {
 }
 
 func TestAddTransactionPageRendersZeroJS(t *testing.T) {
-	mux, _ := newTestMux(t)
+	env := newTestEnv(t)
 
-	req := httptest.NewRequest(http.MethodGet, "/add", nil)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-
+	rec := env.do(httptest.NewRequest(http.MethodGet, "/add", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /add returned %d: %s", rec.Code, rec.Body.String())
 	}
@@ -116,13 +149,10 @@ func TestAddTransactionPageRendersZeroJS(t *testing.T) {
 }
 
 func TestRecurringPageAndCreateFlow(t *testing.T) {
-	mux, store := newTestMux(t)
-	ctx := t.Context()
+	env := newTestEnv(t)
+	ctx := env.userCtx(t)
 
-	req := httptest.NewRequest(http.MethodGet, "/recurring", nil)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-
+	rec := env.do(httptest.NewRequest(http.MethodGet, "/recurring", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /recurring returned %d: %s", rec.Code, rec.Body.String())
 	}
@@ -131,7 +161,7 @@ func TestRecurringPageAndCreateFlow(t *testing.T) {
 		t.Fatalf("GET /recurring rendered unsafe template or script")
 	}
 
-	cats, err := store.ListCategories(ctx, db.TypeExpense)
+	cats, err := env.store.ListCategories(ctx, db.TypeExpense)
 	if err != nil || len(cats) == 0 {
 		t.Fatalf("ListCategories failed: %v", err)
 	}
@@ -146,22 +176,18 @@ func TestRecurringPageAndCreateFlow(t *testing.T) {
 	}
 	postReq := httptest.NewRequest(http.MethodPost, "/recurring", strings.NewReader(form.Encode()))
 	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	postRec := httptest.NewRecorder()
-	mux.ServeHTTP(postRec, postReq)
-
+	postRec := env.do(postReq)
 	if postRec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /recurring returned %d, expected 303", postRec.Code)
 	}
 
-	rules, err := store.ListRecurringRules(ctx)
+	rules, err := env.store.ListRecurringRules(ctx)
 	if err != nil || len(rules) != 1 || rules[0].Amount != 1599 {
 		t.Fatalf("expected 1 recurring rule with amount 1599, got %+v (err=%v)", rules, err)
 	}
 
-	// Edit & update the recurring rule
 	editPath := "/recurring/" + strconvFormatInt(rules[0].ID) + "/edit"
-	eRec := httptest.NewRecorder()
-	mux.ServeHTTP(eRec, httptest.NewRequest(http.MethodGet, editPath, nil))
+	eRec := env.do(httptest.NewRequest(http.MethodGet, editPath, nil))
 	if eRec.Code != http.StatusOK || strings.Contains(eRec.Body.String(), "ZgotmplZ") {
 		t.Fatalf("GET %s failed: status=%d", editPath, eRec.Code)
 	}
@@ -178,67 +204,47 @@ func TestRecurringPageAndCreateFlow(t *testing.T) {
 	updPath := "/recurring/" + strconvFormatInt(rules[0].ID) + "/update"
 	uReq := httptest.NewRequest(http.MethodPost, updPath, strings.NewReader(updForm.Encode()))
 	uReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	uRec := httptest.NewRecorder()
-	mux.ServeHTTP(uRec, uReq)
+	uRec := env.do(uReq)
 	if uRec.Code != http.StatusSeeOther {
 		t.Fatalf("POST %s returned %d, expected 303", updPath, uRec.Code)
 	}
 
-	updated, err := store.GetRecurringRule(ctx, rules[0].ID)
+	updated, err := env.store.GetRecurringRule(ctx, rules[0].ID)
 	if err != nil || updated.Amount != 2450 || updated.Frequency != db.FreqWeekly || updated.Note != "Updated sub" {
 		t.Fatalf("recurring rule not updated as expected: %+v (err=%v)", updated, err)
 	}
 }
 
 func TestSettingsCurrencySwitchReflectsOnOverview(t *testing.T) {
-	mux, _ := newTestMux(t)
+	env := newTestEnv(t)
 
-	// Default CZK should render "Kč" on Overview
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	rec := env.do(httptest.NewRequest(http.MethodGet, "/", nil))
 	if !strings.Contains(rec.Body.String(), "Kč") {
 		t.Fatalf("expected default currency Kč on Overview")
 	}
 
-	// GET /settings should render cleanly
-	sReq := httptest.NewRequest(http.MethodGet, "/settings", nil)
-	sRec := httptest.NewRecorder()
-	mux.ServeHTTP(sRec, sReq)
+	sRec := env.do(httptest.NewRequest(http.MethodGet, "/settings", nil))
 	if sRec.Code != http.StatusOK || strings.Contains(sRec.Body.String(), "ZgotmplZ") || strings.Contains(strings.ToLower(sRec.Body.String()), "<script") {
 		t.Fatalf("GET /settings failed: status=%d", sRec.Code)
 	}
 
-	// Switch active currency to EUR
 	form := url.Values{"currency": {"EUR"}}
 	pReq := httptest.NewRequest(http.MethodPost, "/settings/currency", strings.NewReader(form.Encode()))
 	pReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	pRec := httptest.NewRecorder()
-	mux.ServeHTTP(pRec, pReq)
+	pRec := env.do(pReq)
 	if pRec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/currency returned %d, expected 303", pRec.Code)
 	}
 
-	// Overview should now display €
-	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
-	rec2 := httptest.NewRecorder()
-	mux.ServeHTTP(rec2, req2)
+	rec2 := env.do(httptest.NewRequest(http.MethodGet, "/", nil))
 	if !strings.Contains(rec2.Body.String(), "€") {
 		t.Fatalf("expected € on Overview after switching currency to EUR")
 	}
 }
 
 func TestForeignCurrencyConversionAndCaching(t *testing.T) {
-	store, err := db.Open(":memory:")
-	if err != nil {
-		t.Fatalf("db.Open failed: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-
-	h, err := handlers.New(store, os.DirFS("../../web/templates"))
-	if err != nil {
-		t.Fatalf("handlers.New failed: %v", err)
-	}
+	env := newTestEnv(t)
+	ctx := env.userCtx(t)
 
 	apiHits := 0
 	mockFX := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -247,17 +253,13 @@ func TestForeignCurrencyConversionAndCaching(t *testing.T) {
 		_, _ = w.Write([]byte(`{"rates":{"CZK":25.15}}`))
 	}))
 	defer mockFX.Close()
-	h.SetFXBaseURL(mockFX.URL)
+	env.handler.SetFXBaseURL(mockFX.URL)
 
-	mux := http.NewServeMux()
-	h.RegisterRoutes(mux, os.DirFS("../../web/static"))
-
-	cats, err := store.ListCategories(t.Context(), db.TypeExpense)
+	cats, err := env.store.ListCategories(ctx, db.TypeExpense)
 	if err != nil || len(cats) == 0 {
 		t.Fatalf("ListCategories failed: %v", err)
 	}
 
-	// Submit 10.00 EUR transaction -> should store 251.50 CZK (25150) + original 1000 EUR
 	form := url.Values{
 		"type":        {"expense"},
 		"amount":      {"10.00"},
@@ -269,9 +271,7 @@ func TestForeignCurrencyConversionAndCaching(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/transactions", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-
+	rec := env.do(req)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /transactions returned %d, expected 303", rec.Code)
 	}
@@ -279,7 +279,7 @@ func TestForeignCurrencyConversionAndCaching(t *testing.T) {
 		t.Fatalf("expected 1 FX API hit, got %d", apiHits)
 	}
 
-	txs, err := store.ListTransactions(t.Context(), db.TransactionFilter{StartDate: "2026-11-25", EndDate: "2026-11-25"})
+	txs, err := env.store.ListTransactions(ctx, db.TransactionFilter{StartDate: "2026-11-25", EndDate: "2026-11-25"})
 	if err != nil || len(txs) == 0 {
 		t.Fatalf("ListTransactions failed: %v", err)
 	}
@@ -290,44 +290,28 @@ func TestForeignCurrencyConversionAndCaching(t *testing.T) {
 			break
 		}
 	}
-	if found == nil {
-		t.Fatalf("converted transaction not found")
-	}
-	if found.Amount != 25150 || found.OriginalAmount != 1000 || found.OriginalCurrency != "EUR" {
-		t.Fatalf("unexpected converted transaction: %+v", *found)
+	if found == nil || found.Amount != 25150 || found.OriginalAmount != 1000 || found.OriginalCurrency != "EUR" {
+		t.Fatalf("unexpected converted transaction: %+v", found)
 	}
 
 	// Second EUR transaction on same date should hit SQLite cache (apiHits stays 1)
 	req2 := httptest.NewRequest(http.MethodPost, "/transactions", strings.NewReader(form.Encode()))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec2 := httptest.NewRecorder()
-	mux.ServeHTTP(rec2, req2)
+	env.do(req2)
 	if apiHits != 1 {
 		t.Fatalf("expected cached FX rate (apiHits=1), got %d", apiHits)
 	}
 
-	// Transactions page should display original amount "10.00 EUR"
-	listReq := httptest.NewRequest(http.MethodGet, "/transactions", nil)
-	listRec := httptest.NewRecorder()
-	mux.ServeHTTP(listRec, listReq)
+	listRec := env.do(httptest.NewRequest(http.MethodGet, "/transactions", nil))
 	if !strings.Contains(listRec.Body.String(), "10.00 EUR") {
 		t.Fatalf("expected original currency 10.00 EUR on /transactions")
 	}
 }
 
 func TestDisplayCurrencySwitchPreservesValue(t *testing.T) {
-	store, err := db.Open(":memory:")
-	if err != nil {
-		t.Fatalf("db.Open failed: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	env := newTestEnv(t)
+	ctx := env.userCtx(t)
 
-	h, err := handlers.New(store, os.DirFS("../../web/templates"))
-	if err != nil {
-		t.Fatalf("handlers.New failed: %v", err)
-	}
-
-	// Mock 1 EUR = 25 CZK, 1 CZK = 0.04 EUR
 	mockFX := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Query().Get("base") == "EUR" {
@@ -337,19 +321,14 @@ func TestDisplayCurrencySwitchPreservesValue(t *testing.T) {
 		_, _ = w.Write([]byte(`{"rates":{"EUR":0.04}}`))
 	}))
 	defer mockFX.Close()
-	h.SetFXBaseURL(mockFX.URL)
+	env.handler.SetFXBaseURL(mockFX.URL)
 
-	mux := http.NewServeMux()
-	h.RegisterRoutes(mux, os.DirFS("../../web/static"))
-
-	// 1. Switch display currency to EUR
 	sForm := url.Values{"currency": {"EUR"}}
 	sReq := httptest.NewRequest(http.MethodPost, "/settings/currency", strings.NewReader(sForm.Encode()))
 	sReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	mux.ServeHTTP(httptest.NewRecorder(), sReq)
+	env.do(sReq)
 
-	// 2. Add a 5.00 EUR transaction while viewing in EUR
-	cats, err := store.ListCategories(t.Context(), db.TypeExpense)
+	cats, err := env.store.ListCategories(ctx, db.TypeExpense)
 	if err != nil || len(cats) == 0 {
 		t.Fatalf("ListCategories failed: %v", err)
 	}
@@ -364,44 +343,36 @@ func TestDisplayCurrencySwitchPreservesValue(t *testing.T) {
 	}
 	txReq := httptest.NewRequest(http.MethodPost, "/transactions", strings.NewReader(txForm.Encode()))
 	txReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	mux.ServeHTTP(httptest.NewRecorder(), txReq)
+	env.do(txReq)
 
-	// In EUR display mode, should show -5.00 €
-	eurRec := httptest.NewRecorder()
-	mux.ServeHTTP(eurRec, httptest.NewRequest(http.MethodGet, "/transactions", nil))
+	eurRec := env.do(httptest.NewRequest(http.MethodGet, "/transactions", nil))
 	if !strings.Contains(eurRec.Body.String(), "-5.00 €") {
 		t.Fatalf("expected -5.00 € when displaying in EUR")
 	}
 
-	// 3. Switch display currency back to CZK
 	cForm := url.Values{"currency": {"CZK"}}
 	cReq := httptest.NewRequest(http.MethodPost, "/settings/currency", strings.NewReader(cForm.Encode()))
 	cReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	mux.ServeHTTP(httptest.NewRecorder(), cReq)
+	env.do(cReq)
 
-	// In CZK display mode, 5 EUR must display as -125.00 Kč (NOT -5.00 Kč!)
-	czkRec := httptest.NewRecorder()
-	mux.ServeHTTP(czkRec, httptest.NewRequest(http.MethodGet, "/transactions", nil))
+	czkRec := env.do(httptest.NewRequest(http.MethodGet, "/transactions", nil))
 	if !strings.Contains(czkRec.Body.String(), "-125.00 Kč") {
 		t.Fatalf("expected -125.00 Kč after switching back to CZK")
 	}
 }
 
 func TestEditAndUpdateTransactionFlow(t *testing.T) {
-	mux, store := newTestMux(t)
-	ctx := t.Context()
+	env := newTestEnv(t)
+	ctx := env.userCtx(t)
 
-	txs, err := store.ListTransactions(ctx, db.TransactionFilter{Type: db.TypeExpense})
+	txs, err := env.store.ListTransactions(ctx, db.TransactionFilter{Type: db.TypeExpense})
 	if err != nil || len(txs) == 0 {
 		t.Fatalf("ListTransactions failed: %v", err)
 	}
 	target := txs[0]
 
 	editPath := "/transactions/" + strconvFormatInt(target.ID) + "/edit"
-	req := httptest.NewRequest(http.MethodGet, editPath, nil)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-
+	rec := env.do(httptest.NewRequest(http.MethodGet, editPath, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s returned %d: %s", editPath, rec.Code, rec.Body.String())
 	}
@@ -424,19 +395,99 @@ func TestEditAndUpdateTransactionFlow(t *testing.T) {
 	updatePath := "/transactions/" + strconvFormatInt(target.ID) + "/update"
 	postReq := httptest.NewRequest(http.MethodPost, updatePath, strings.NewReader(form.Encode()))
 	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	postRec := httptest.NewRecorder()
-	mux.ServeHTTP(postRec, postReq)
-
+	postRec := env.do(postReq)
 	if postRec.Code != http.StatusSeeOther {
 		t.Fatalf("POST %s returned %d, expected 303", updatePath, postRec.Code)
 	}
 
-	updated, err := store.GetTransaction(ctx, target.ID)
+	updated, err := env.store.GetTransaction(ctx, target.ID)
 	if err != nil {
 		t.Fatalf("GetTransaction after update failed: %v", err)
 	}
 	if updated.Amount != 4299 || updated.Note != "Edited from test" || updated.Date != "2026-11-24" {
 		t.Fatalf("transaction not updated as expected: %+v", updated)
+	}
+}
+
+func TestAuthAndMultiUserIsolation(t *testing.T) {
+	store, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("db.Open failed: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	h, err := handlers.New(store, os.DirFS("../../web/templates"))
+	if err != nil {
+		t.Fatalf("handlers.New failed: %v", err)
+	}
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux, os.DirFS("../../web/static"))
+
+	// Unauthenticated visit with 0 users -> redirects to /register
+	rec0 := httptest.NewRecorder()
+	mux.ServeHTTP(rec0, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec0.Code != http.StatusSeeOther || rec0.Header().Get("Location") != "/register" {
+		t.Fatalf("expected 303 -> /register, got %d -> %q", rec0.Code, rec0.Header().Get("Location"))
+	}
+
+	// Register User 1 (claims seeded transactions)
+	reg1 := url.Values{"email": {"user1@example.com"}, "password": {"pass1234"}, "password_confirm": {"pass1234"}}
+	r1Req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(reg1.Encode()))
+	r1Req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r1Rec := httptest.NewRecorder()
+	mux.ServeHTTP(r1Rec, r1Req)
+	if r1Rec.Code != http.StatusSeeOther {
+		t.Fatalf("register user1 failed: %d", r1Rec.Code)
+	}
+
+	// Unauthenticated visit now redirects to /login
+	rec1 := httptest.NewRecorder()
+	mux.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec1.Code != http.StatusSeeOther || rec1.Header().Get("Location") != "/login" {
+		t.Fatalf("expected 303 -> /login, got %d -> %q", rec1.Code, rec1.Header().Get("Location"))
+	}
+
+	// Register User 2 (should get clean empty transaction list, isolated from User 1)
+	reg2 := url.Values{"email": {"sister@example.com"}, "password": {"pass5678"}, "password_confirm": {"pass5678"}}
+	r2Req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(reg2.Encode()))
+	r2Req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r2Rec := httptest.NewRecorder()
+	mux.ServeHTTP(r2Rec, r2Req)
+	var u2Cookie *http.Cookie
+	for _, c := range r2Rec.Result().Cookies() {
+		if c.Name == "coins_session" {
+			u2Cookie = c
+		}
+	}
+	if u2Cookie == nil {
+		t.Fatalf("expected session cookie after user2 registration")
+	}
+
+	// User 2 visits /transactions -> should see empty state, not User 1's seeded transactions
+	u2TxReq := httptest.NewRequest(http.MethodGet, "/transactions", nil)
+	u2TxReq.AddCookie(u2Cookie)
+	u2TxRec := httptest.NewRecorder()
+	mux.ServeHTTP(u2TxRec, u2TxReq)
+	if !strings.Contains(u2TxRec.Body.String(), "No transactions match") {
+		t.Fatalf("expected User 2 to have isolated empty transactions")
+	}
+
+	// Logout invalidates User 2's session
+	loReq := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	loReq.AddCookie(u2Cookie)
+	loRec := httptest.NewRecorder()
+	mux.ServeHTTP(loRec, loReq)
+	if loRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /logout returned %d", loRec.Code)
+	}
+
+	// Using old cookie after logout redirects to /login
+	afterReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	afterReq.AddCookie(u2Cookie)
+	afterRec := httptest.NewRecorder()
+	mux.ServeHTTP(afterRec, afterReq)
+	if afterRec.Code != http.StatusSeeOther || afterRec.Header().Get("Location") != "/login" {
+		t.Fatalf("expected redirect to /login after logout, got %d -> %q", afterRec.Code, afterRec.Header().Get("Location"))
 	}
 }
 

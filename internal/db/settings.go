@@ -56,10 +56,16 @@ func (s *Store) GetCurrency(ctx context.Context, code string) (Currency, error) 
 	return c, nil
 }
 
-// GetActiveCurrency returns the currently selected currency from settings (defaulting to CZK).
+// GetActiveCurrency returns the currently selected currency for the current user (defaulting to CZK).
 func (s *Store) GetActiveCurrency(ctx context.Context) (Currency, error) {
+	uid := UserIDFromContext(ctx)
 	var code string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'currency'`).Scan(&code)
+	var err error
+	if uid > 0 {
+		err = s.db.QueryRowContext(ctx, `SELECT value FROM user_settings WHERE user_id = ? AND key = 'currency'`, uid).Scan(&code)
+	} else {
+		err = s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'currency'`).Scan(&code)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return defaultCurrency, nil
 	}
@@ -77,19 +83,30 @@ func (s *Store) GetActiveCurrency(ctx context.Context) (Currency, error) {
 	return c, nil
 }
 
-// SetActiveCurrency sets the active currency in settings after verifying it exists.
+// SetActiveCurrency sets the active currency for the current user after verifying it exists.
 func (s *Store) SetActiveCurrency(ctx context.Context, code string) (Currency, error) {
+	uid := UserIDFromContext(ctx)
 	c, err := s.GetCurrency(ctx, code)
 	if err != nil {
 		return Currency{}, err
 	}
 
-	if _, err := s.db.ExecContext(
-		ctx,
-		`INSERT INTO settings (key, value) VALUES ('currency', ?)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-		c.Code,
-	); err != nil {
+	if uid > 0 {
+		_, err = s.db.ExecContext(
+			ctx,
+			`INSERT INTO user_settings (user_id, key, value) VALUES (?, 'currency', ?)
+			 ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value`,
+			uid, c.Code,
+		)
+	} else {
+		_, err = s.db.ExecContext(
+			ctx,
+			`INSERT INTO settings (key, value) VALUES ('currency', ?)
+			 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+			c.Code,
+		)
+	}
+	if err != nil {
 		return Currency{}, fmt.Errorf("save active currency: %w", err)
 	}
 	return c, nil

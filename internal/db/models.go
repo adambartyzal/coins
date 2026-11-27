@@ -6,13 +6,22 @@ import (
 )
 
 var (
-	ErrNotFound          = errors.New("record not found")
-	ErrCategoryInUse     = errors.New("category has existing transactions and cannot be deleted")
-	ErrTagInUse          = errors.New("tag is assigned to existing transactions and cannot be deleted")
-	ErrDuplicateTag      = errors.New("tag with this name already exists")
-	ErrDuplicateCurrency = errors.New("currency with this code already exists")
-	ErrCurrencyInUse     = errors.New("active currency cannot be deleted")
+	ErrNotFound           = errors.New("record not found")
+	ErrCategoryInUse      = errors.New("category has existing transactions and cannot be deleted")
+	ErrTagInUse           = errors.New("tag is assigned to existing transactions and cannot be deleted")
+	ErrDuplicateTag       = errors.New("tag with this name already exists")
+	ErrDuplicateCurrency  = errors.New("currency with this code already exists")
+	ErrCurrencyInUse      = errors.New("active currency cannot be deleted")
+	ErrDuplicateEmail     = errors.New("an account with this email already exists")
+	ErrInvalidCredentials = errors.New("invalid email or password")
 )
+
+// User represents a registered user account.
+type User struct {
+	ID        int64
+	Email     string
+	CreatedAt time.Time
+}
 
 const (
 	BaseCurrencyCode = "CZK"

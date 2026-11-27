@@ -279,6 +279,8 @@ func (h *Handler) buildBarChart(
 ) ([]BarItem, string, int64, bool, error) {
 	ctx := r.Context()
 
+	cur, rate := h.displayCurrency(ctx)
+
 	switch period {
 	case "week":
 		points, err := h.store.GetCashflowByDay(ctx, startDate, endDate)
@@ -294,7 +296,7 @@ func (h *Handler) buildBarChart(
 			cf := byKey[key]
 			maxVal = max3(maxVal, cf.Income, cf.Expense)
 			dayTitle := d.Format("Mon, Jan 2")
-			bars = append(bars, h.makeBarItem(d.Format("Mon"), d.Format("2"), dayTitle, cf.Income, cf.Expense))
+			bars = append(bars, makeBarItem(d.Format("Mon"), d.Format("2"), dayTitle, cf.Income, cf.Expense, cur, rate))
 		}
 		applyBarHeights(bars, maxVal)
 		return bars, "Income vs. Expenses (Selected Week)", maxVal, false, nil
@@ -312,7 +314,7 @@ func (h *Handler) buildBarChart(
 			key := d.Format("2006-01")
 			cf := byKey[key]
 			maxVal = max3(maxVal, cf.Income, cf.Expense)
-			bars = append(bars, h.makeBarItem(d.Format("Jan"), "", d.Format("January 2006"), cf.Income, cf.Expense))
+			bars = append(bars, makeBarItem(d.Format("Jan"), "", d.Format("January 2006"), cf.Income, cf.Expense, cur, rate))
 		}
 		applyBarHeights(bars, maxVal)
 		return bars, fmt.Sprintf("Income vs. Expenses (%d)", anchor.Year()), maxVal, true, nil
@@ -345,15 +347,14 @@ func (h *Handler) buildBarChart(
 			label := fmt.Sprintf("W%d", i+1)
 			subLabel := fmt.Sprintf("%d–%d", rg[0], rg[1])
 			title := fmt.Sprintf("%s %d–%d, %d", monthShort, rg[0], rg[1], anchor.Year())
-			bars = append(bars, h.makeBarItem(label, subLabel, title, inc, exp))
+			bars = append(bars, makeBarItem(label, subLabel, title, inc, exp, cur, rate))
 		}
 		applyBarHeights(bars, maxVal)
 		return bars, fmt.Sprintf("Income vs. Expenses (%s)", anchor.Format("January 2006")), maxVal, false, nil
 	}
 }
 
-func (h *Handler) makeBarItem(label, subLabel, title string, income, expense int64) BarItem {
-	cur, rate := h.displayCurrency()
+func makeBarItem(label, subLabel, title string, income, expense int64, cur db.Currency, rate float64) BarItem {
 	incFmt := FormatMoneyWith(scaleCents(income, rate), cur)
 	expFmt := FormatMoneyWith(scaleCents(expense, rate), cur)
 	return BarItem{

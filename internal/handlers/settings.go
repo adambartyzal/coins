@@ -11,6 +11,7 @@ import (
 
 // SettingsView holds view data for GET /settings and GET /settings/currencies.
 type SettingsView struct {
+	UserEmail      string
 	ActiveCurrency db.Currency
 	Currencies     []db.Currency
 }
@@ -24,12 +25,14 @@ func (h *Handler) HandleSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to load active currency: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.setCachedCurrency(ctx, active)
+
+	user, _ := authUserFromRequest(r)
 
 	h.render(w, r, "settings.html", PageData{
 		Title:     "Settings",
 		ActiveNav: "settings",
 		Data: SettingsView{
+			UserEmail:      user.Email,
 			ActiveCurrency: active,
 		},
 	})
@@ -44,7 +47,6 @@ func (h *Handler) HandleCurrenciesSettings(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Failed to load active currency: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.setCachedCurrency(ctx, active)
 
 	currencies, err := h.store.ListCurrencies(ctx)
 	if err != nil {
@@ -71,22 +73,21 @@ func (h *Handler) HandleSetActiveCurrency(w http.ResponseWriter, r *http.Request
 
 	code := strings.ToUpper(strings.TrimSpace(r.FormValue("currency")))
 	if code == "" {
-		http.Redirect(w, r, appendQueryParam("/settings/currencies", "err", "Please select a currency."), http.StatusSeeOther)
+		redirectErr(w, r, "/settings/currencies", "Please select a currency.")
 		return
 	}
 
 	cur, err := h.store.SetActiveCurrency(r.Context(), code)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
-			http.Redirect(w, r, appendQueryParam("/settings/currencies", "err", "Selected currency does not exist."), http.StatusSeeOther)
+			redirectErr(w, r, "/settings/currencies", "Selected currency does not exist.")
 			return
 		}
-		http.Redirect(w, r, appendQueryParam("/settings/currencies", "err", "Could not update currency."), http.StatusSeeOther)
+		redirectErr(w, r, "/settings/currencies", "Could not update currency.")
 		return
 	}
 
-	h.setCachedCurrency(r.Context(), cur)
-	http.Redirect(w, r, appendQueryParam("/settings/currencies", "msg", "Display currency changed to "+cur.Code+"."), http.StatusSeeOther)
+	redirectMsg(w, r, "/settings/currencies", "Display currency changed to "+cur.Code+".")
 }
 
 // HandleCreateCurrency handles POST /settings/currencies.
