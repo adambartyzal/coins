@@ -1,13 +1,11 @@
 {{define "content"}}
 <section class="period-bar">
 	<div class="period-top">
-		<div class="period-spacer" aria-hidden="true"></div>
 		<div class="period-tabs" role="tablist" aria-label="Period granularity">
 			<a href="{{.WeekURL}}" class="period-tab{{if eq .Period "week"}} active{{end}}">Week</a>
 			<a href="{{.MonthURL}}" class="period-tab{{if eq .Period "month"}} active{{end}}">Month</a>
 			<a href="{{.YearURL}}" class="period-tab{{if eq .Period "year"}} active{{end}}">Year</a>
 		</div>
-		<a href="{{.TodayURL}}" class="btn btn-subtle period-today">Today</a>
 	</div>
 
 	<div class="period-stepper">

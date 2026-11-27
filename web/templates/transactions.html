@@ -54,7 +54,10 @@
         {{range .Transactions}}
           <div class="tx-row">
             <div class="tx-left">
-              <span class="cat-badge" style="{{printf "background:%s" .CategoryColor | css}}">{{.CategoryIcon}}</span>
+              <span class="cat-marker">
+                <span class="cat-dot" style="{{printf "background-color:%s" .CategoryColor | css}}"></span>
+                <span class="cat-emoji">{{.CategoryIcon}}</span>
+              </span>
               <div class="tx-info">
                 <div class="tx-title">{{.CategoryName}}</div>
                 {{if .Note}}<div class="tx-note">{{.Note}}</div>{{end}}
