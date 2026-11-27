@@ -188,7 +188,6 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.HandleFunc("POST /recurring", h.HandleCreateRecurring)
 	mux.HandleFunc("GET /recurring/{id}/edit", h.HandleEditRecurring)
 	mux.HandleFunc("POST /recurring/{id}/update", h.HandleUpdateRecurring)
-	mux.HandleFunc("POST /recurring/{id}/toggle", h.HandleToggleRecurring)
 	mux.HandleFunc("POST /recurring/{id}/delete", h.HandleDeleteRecurring)
 
 	mux.HandleFunc("GET /categories", h.HandleCategories)
@@ -262,16 +261,6 @@ func FormatSignedMoneyWith(cents int64, cur db.Currency) string {
 	return FormatMoneyWith(cents, cur)
 }
 
-// FormatMoney formats minor units (cents) as "$1,234.56".
-func FormatMoney(cents int64) string {
-	return FormatMoneyWith(cents, db.Currency{Code: "USD", Symbol: "$", Position: db.CurrencyPosBefore})
-}
-
-// FormatSignedMoney formats minor units with an explicit "+" or "-" sign.
-func FormatSignedMoney(cents int64) string {
-	return FormatSignedMoneyWith(cents, db.Currency{Code: "USD", Symbol: "$", Position: db.CurrencyPosBefore})
-}
-
 // FormatInputMoney formats minor units as "123.45" for HTML number inputs.
 func FormatInputMoney(cents int64) string {
 	if cents <= 0 {
@@ -336,4 +325,54 @@ func appendQueryParam(target, key, val string) string {
 
 func todayISO() string {
 	return time.Now().Format("2006-01-02")
+}
+
+// formOptions holds category and tag lists shared by transaction and recurring forms.
+type formOptions struct {
+	ExpenseCategories []db.Category
+	IncomeCategories  []db.Category
+	Tags              []db.Tag
+}
+
+func (h *Handler) loadFormOptions(ctx context.Context) (formOptions, error) {
+	expenseCats, err := h.store.ListCategories(ctx, db.TypeExpense)
+	if err != nil {
+		return formOptions{}, fmt.Errorf("load expense categories: %w", err)
+	}
+	incomeCats, err := h.store.ListCategories(ctx, db.TypeIncome)
+	if err != nil {
+		return formOptions{}, fmt.Errorf("load income categories: %w", err)
+	}
+	tags, err := h.store.ListTags(ctx)
+	if err != nil {
+		return formOptions{}, fmt.Errorf("load tags: %w", err)
+	}
+	return formOptions{
+		ExpenseCategories: expenseCats,
+		IncomeCategories:  incomeCats,
+		Tags:              tags,
+	}, nil
+}
+
+func parseTagIDs(values []string) []int64 {
+	var ids []int64
+	for _, raw := range values {
+		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func parsePathID(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return id, err == nil && id > 0
+}
+
+func redirectErr(w http.ResponseWriter, r *http.Request, target, msg string) {
+	http.Redirect(w, r, appendQueryParam(target, "err", msg), http.StatusSeeOther)
+}
+
+func redirectMsg(w http.ResponseWriter, r *http.Request, target, msg string) {
+	http.Redirect(w, r, appendQueryParam(target, "msg", msg), http.StatusSeeOther)
 }

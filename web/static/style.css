@@ -290,34 +290,7 @@ a:hover {
 	background: var(--border);
 }
 
-.btn-danger {
-	background: var(--expense-bg);
-	color: var(--expense);
-}
-
-.btn-danger:hover {
-	background: var(--expense-bg-hover);
-}
-
-/* Quick Transaction Entry */
-.quick-entry-summary {
-	list-style: none;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	cursor: pointer;
-	user-select: none;
-}
-
-.quick-entry-summary::-webkit-details-marker {
-	display: none;
-}
-
-.quick-entry-hint {
-	font-size: 0.82rem;
-	color: var(--text-muted);
-}
-
+/* Forms */
 .quick-form {
 	margin-top: 16px;
 	display: flex;
@@ -544,13 +517,6 @@ select:focus {
 	background: var(--primary);
 	color: #ffffff;
 	font-weight: 600;
-}
-
-.period-today {
-	justify-self: end;
-	height: 38px;
-	padding: 0 12px;
-	font-size: 0.86rem;
 }
 
 .period-stepper {
@@ -1028,18 +994,6 @@ select:focus {
 	flex-shrink: 0;
 }
 
-.tx-actions {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	flex-shrink: 0;
-}
-
-.tx-actions form {
-	margin: 0;
-	display: inline-flex;
-}
-
 .edit-actions {
 	display: flex;
 	align-items: center;
@@ -1469,11 +1423,6 @@ select:focus {
 	}
 
 	.period-tab {
-		padding: 0 14px;
-		font-size: 0.88rem;
-	}
-
-	.period-today {
 		padding: 0 14px;
 		font-size: 0.88rem;
 	}

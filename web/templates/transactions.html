@@ -72,7 +72,7 @@
                 {{end}}
               </div>
             </div>
-            <div class="tx-right tx-right-compact">
+            <div class="tx-right">
               <div class="tx-amount-wrap">
                 <span class="tx-amount{{if eq .Type "income"}} text-income{{else}} text-expense{{end}}">
                   {{if eq .Type "income"}}+{{else}}-{{end}}{{formatMoney .Amount}}

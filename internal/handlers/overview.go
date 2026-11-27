@@ -16,12 +16,9 @@ type OverviewView struct {
 	PeriodLabel string // e.g. "November 2026"
 	PrevURL     string
 	NextURL     string
-	TodayURL    string
 	WeekURL     string
 	MonthURL    string
 	YearURL     string
-	CurrentURL  string
-	Today       string
 
 	Summary db.PeriodSummary
 
@@ -33,7 +30,7 @@ type OverviewView struct {
 	BarChartTitle string
 	Bars          []BarItem
 	BarMaxAmount  int64
-	BarCompact    bool // true when rendering 28-31 daily bars in month view
+	BarCompact    bool // true for 12-month year view
 
 	// Monthly budgets
 	BudgetMonthLabel string
@@ -69,7 +66,6 @@ type BudgetItem struct {
 	db.BudgetStatus
 	BarPercent float64 // clamped to 0..100 for CSS width
 	Status     string  // "ok" (<80%), "warn" (80-100%), "over" (>100%)
-	Remaining  int64   // positive = left, negative = over
 }
 
 // HandleOverview renders GET / with period filtering, summary cards,
@@ -141,7 +137,6 @@ func (h *Handler) HandleOverview(w http.ResponseWriter, r *http.Request) {
 			BudgetStatus: b,
 			BarPercent:   barPct,
 			Status:       status,
-			Remaining:    b.MonthlyBudget - b.Spent,
 		})
 	}
 
@@ -151,18 +146,14 @@ func (h *Handler) HandleOverview(w http.ResponseWriter, r *http.Request) {
 		budgetMonthLabel = budgetMonthTime.Format("January 2006")
 	}
 
-	currentDateParam := formatDateParam(period, anchor)
 	view := OverviewView{
 		Period:           period,
 		PeriodLabel:      periodLabel,
 		PrevURL:          fmt.Sprintf("/?period=%s&date=%s", period, prevDate),
 		NextURL:          fmt.Sprintf("/?period=%s&date=%s", period, nextDate),
-		TodayURL:         fmt.Sprintf("/?period=%s", period),
 		WeekURL:          "/?period=week",
 		MonthURL:         "/?period=month",
 		YearURL:          "/?period=year",
-		CurrentURL:       fmt.Sprintf("/?period=%s&date=%s", period, currentDateParam),
-		Today:            today.Format("2006-01-02"),
 		Summary:          summary,
 		Breakdown:        breakdown,
 		DonutGradient:    buildConicGradient(rawBreakdown),
@@ -261,17 +252,6 @@ func resolvePeriod(period, rawDate string, today time.Time) (
 		budgetMonth = anchor.Format("2006-01")
 	}
 	return
-}
-
-func formatDateParam(period string, anchor time.Time) string {
-	switch period {
-	case "week":
-		return anchor.Format("2006-01-02")
-	case "year":
-		return anchor.Format("2006")
-	default:
-		return anchor.Format("2006-01")
-	}
 }
 
 func buildConicGradient(breakdown []db.CategoryBreakdown) template.CSS {
