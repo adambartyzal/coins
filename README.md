@@ -61,3 +61,7 @@ go test -v ./...
     ├── static/style.css    # Vanilla responsive CSS (light + automatic dark mode)
     └── templates/          # Server-rendered Go html/template views
 ```
+
+## License
+
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). Personal and noncommercial self-hosting is free; commercial use is not permitted.
