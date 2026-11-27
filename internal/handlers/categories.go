@@ -32,7 +32,7 @@ func (h *Handler) HandleCategories(w http.ResponseWriter, r *http.Request) {
 
 	h.render(w, r, "categories.html", PageData{
 		Title:     "Categories & Budgets",
-		ActiveNav: "categories",
+		ActiveNav: "settings",
 		Data: CategoriesView{
 			ExpenseCategories: expenseCats,
 			IncomeCategories:  incomeCats,

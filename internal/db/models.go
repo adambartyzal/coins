@@ -105,6 +105,7 @@ type TransactionFilter struct {
 	StartDate  string // YYYY-MM-DD
 	EndDate    string // YYYY-MM-DD
 	Type       string // "expense" or "income"
+	Query      string // free-text search across note, category, tags, currency
 }
 
 // PeriodSummary holds aggregated income, expense, and net balance for a date range.

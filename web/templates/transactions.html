@@ -5,9 +5,13 @@
     <span class="card-subtitle">{{.TotalCount}} shown</span>
   </div>
   <form method="GET" action="/transactions" class="quick-form">
-    <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));">
+    <div class="search-bar">
+      <input id="f-q" name="q" type="search" value="{{.FilterQuery}}" placeholder="Search note, category, tag..." aria-label="Search transactions">
+      <button type="submit" class="btn btn-primary">Search</button>
+    </div>
+    <div class="filter-grid">
       <div class="field">
-        <label for="f-month">Month</label>
+        <label for="f-month" class="field-label">Month</label>
         <select id="f-month" name="month">
           <option value="">All months</option>
           {{range .Months}}
@@ -16,7 +20,7 @@
         </select>
       </div>
       <div class="field">
-        <label for="f-category">Category</label>
+        <label for="f-category" class="field-label">Category</label>
         <select id="f-category" name="category">
           <option value="">All categories</option>
           {{range .Categories}}
@@ -25,7 +29,7 @@
         </select>
       </div>
       <div class="field">
-        <label for="f-tag">Tag</label>
+        <label for="f-tag" class="field-label">Tag</label>
         <select id="f-tag" name="tag">
           <option value="">All tags</option>
           {{range .Tags}}
@@ -33,11 +37,9 @@
           {{end}}
         </select>
       </div>
-      <div class="field" style="justify-content: flex-end;">
-        <div style="display:flex; gap:0.5rem;">
-          <button type="submit" class="btn btn-primary">Filter</button>
-          <a href="/transactions" class="btn btn-secondary">Reset</a>
-        </div>
+      <div class="field filter-actions">
+        <button type="submit" class="btn btn-primary">Filter</button>
+        <a href="/transactions" class="btn btn-secondary">Reset</a>
       </div>
     </div>
   </form>

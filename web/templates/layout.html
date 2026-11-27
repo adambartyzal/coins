@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 	<title>{{.Title}} — Coins</title>
 	<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 	<link rel="stylesheet" href="/static/style.css">
@@ -15,13 +15,22 @@
 				<span class="brand-name">Coins</span>
 			</a>
 			<nav class="nav" aria-label="Main navigation">
-				<a href="/" class="nav-link{{if eq .ActiveNav "overview"}} active{{end}}">Overview</a>
-				<a href="/add" class="nav-link{{if eq .ActiveNav "add"}} active{{end}}">Add</a>
-				<a href="/transactions" class="nav-link{{if eq .ActiveNav "transactions"}} active{{end}}">Transactions</a>
-				<a href="/recurring" class="nav-link{{if eq .ActiveNav "recurring"}} active{{end}}">Recurring</a>
-				<a href="/categories" class="nav-link{{if eq .ActiveNav "categories"}} active{{end}}">Categories &amp; Budgets</a>
-				<a href="/tags" class="nav-link{{if eq .ActiveNav "tags"}} active{{end}}">Tags</a>
-				<a href="/settings" class="nav-link{{if eq .ActiveNav "settings"}} active{{end}}">Settings</a>
+				<a href="/" class="nav-link{{if eq .ActiveNav "overview"}} active{{end}}" title="Overview" aria-label="Overview">
+					<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+					<span class="nav-text">Overview</span>
+				</a>
+				<a href="/add" class="nav-link nav-link-add{{if eq .ActiveNav "add"}} active{{end}}" title="Add" aria-label="Add">
+					<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+					<span class="nav-text">Add</span>
+				</a>
+				<a href="/transactions" class="nav-link{{if eq .ActiveNav "transactions"}} active{{end}}" title="Transactions" aria-label="Transactions">
+					<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+					<span class="nav-text">Transactions</span>
+				</a>
+				<a href="/settings" class="nav-link{{if eq .ActiveNav "settings"}} active{{end}}" title="Settings" aria-label="Settings">
+					<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+					<span class="nav-text">Settings</span>
+				</a>
 			</nav>
 		</div>
 	</header>

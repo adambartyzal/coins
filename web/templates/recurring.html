@@ -1,8 +1,11 @@
 {{define "content"}}
 <section class="card">
 	<div class="card-header">
-		<h1 class="card-title">New Recurring Rule</h1>
-		<span class="card-subtitle">Automatically creates transactions when due</span>
+		<div>
+			<h1 class="card-title">New Recurring Rule</h1>
+			<span class="card-subtitle">Automatically creates transactions when due</span>
+		</div>
+		<a href="/settings" class="btn btn-ghost btn-sm">&lsaquo; Settings</a>
 	</div>
 
 	<form method="POST" action="/recurring" class="quick-form">

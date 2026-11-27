@@ -24,7 +24,7 @@ func (h *Handler) HandleTags(w http.ResponseWriter, r *http.Request) {
 
 	h.render(w, r, "tags.html", PageData{
 		Title:     "Tags",
-		ActiveNav: "tags",
+		ActiveNav: "settings",
 		Data:      TagsView{Tags: tags},
 	})
 }

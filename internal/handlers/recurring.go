@@ -49,7 +49,7 @@ func (h *Handler) HandleRecurring(w http.ResponseWriter, r *http.Request) {
 
 	h.render(w, r, "recurring.html", PageData{
 		Title:     "Recurring",
-		ActiveNav: "recurring",
+		ActiveNav: "settings",
 		Data: RecurringView{
 			Rules:             rules,
 			ExpenseCategories: expenseCats,
@@ -205,7 +205,7 @@ func (h *Handler) HandleEditRecurring(w http.ResponseWriter, r *http.Request) {
 
 	h.render(w, r, "recurring_edit.html", PageData{
 		Title:     "Edit Recurring Rule",
-		ActiveNav: "recurring",
+		ActiveNav: "settings",
 		Data: RecurringEditView{
 			Rule:              rule,
 			ExpenseCategories: expenseCats,

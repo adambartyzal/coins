@@ -267,7 +267,31 @@ func (s *Store) ListTransactions(ctx context.Context, f TransactionFilter) ([]Tr
 		txs[i].Tags = tagMap[txs[i].ID]
 	}
 
+	if q := strings.ToLower(strings.TrimSpace(f.Query)); q != "" {
+		filtered := txs[:0]
+		for _, tr := range txs {
+			if transactionMatchesQuery(tr, q) {
+				filtered = append(filtered, tr)
+			}
+		}
+		txs = filtered
+	}
+
 	return txs, nil
+}
+
+func transactionMatchesQuery(tr Transaction, qLower string) bool {
+	if strings.Contains(strings.ToLower(tr.Note), qLower) ||
+		strings.Contains(strings.ToLower(tr.CategoryName), qLower) ||
+		strings.Contains(strings.ToLower(tr.OriginalCurrency), qLower) {
+		return true
+	}
+	for _, tag := range tr.Tags {
+		if strings.Contains(strings.ToLower(tag.Name), qLower) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) loadTagsForTransactions(ctx context.Context, txIDs []int64) (map[int64][]Tag, error) {

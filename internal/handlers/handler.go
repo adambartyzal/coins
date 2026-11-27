@@ -92,6 +92,7 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 		"categories.html",
 		"tags.html",
 		"settings.html",
+		"settings_currencies.html",
 	}
 
 	tmpls := make(map[string]*template.Template, len(pages))
@@ -200,6 +201,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.HandleFunc("POST /tags/{id}/delete", h.HandleDeleteTag)
 
 	mux.HandleFunc("GET /settings", h.HandleSettings)
+	mux.HandleFunc("GET /settings/currencies", h.HandleCurrenciesSettings)
 	mux.HandleFunc("POST /settings/currency", h.HandleSetActiveCurrency)
 	mux.HandleFunc("POST /settings/currencies", h.HandleCreateCurrency)
 	mux.HandleFunc("POST /settings/currencies/{code}/delete", h.HandleDeleteCurrency)

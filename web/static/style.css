@@ -24,6 +24,8 @@
 	--warn-text: #9a3412;
 	--tooltip-bg: #1e293b;
 	--tooltip-text: #ffffff;
+	--floating-bg: rgba(255, 255, 255, 0.9);
+	--floating-shadow: 0 8px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
 	--radius: 12px;
 	--radius-sm: 8px;
 	--shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -56,6 +58,8 @@
 		--warn-text: #fdba74;
 		--tooltip-bg: #f8fafc;
 		--tooltip-text: #0f172a;
+		--floating-bg: rgba(30, 41, 59, 0.9);
+		--floating-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
 		--shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
 	}
 }
@@ -142,18 +146,32 @@ a:hover {
 }
 
 .nav-link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
 	padding: 7px 12px;
 	border-radius: var(--radius-sm);
 	color: var(--text-muted);
 	font-size: 0.92rem;
 	font-weight: 500;
+	-webkit-tap-highlight-color: transparent;
+	touch-action: manipulation;
 	transition: background 0.15s ease, color 0.15s ease;
 }
 
-.nav-link:hover {
-	background: var(--surface-subtle);
-	color: var(--text);
-	text-decoration: none;
+.nav-icon {
+	width: 17px;
+	height: 17px;
+	flex-shrink: 0;
+}
+
+@media (hover: hover) {
+	.nav-link:hover {
+		background: var(--surface-subtle);
+		color: var(--text);
+		text-decoration: none;
+	}
 }
 
 .nav-link.active {
@@ -329,6 +347,7 @@ a:hover {
 }
 
 input[type="text"],
+input[type="search"],
 input[type="number"],
 input[type="date"],
 input[type="month"],
@@ -1060,6 +1079,40 @@ select:focus {
 	background: var(--expense-bg);
 }
 
+.search-bar {
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+}
+
+.search-bar input[type="search"] {
+	flex: 1 1 auto;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+.search-bar .btn {
+	height: 40px;
+	flex-shrink: 0;
+}
+
+.filter-grid {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: 12px;
+	min-width: 0;
+}
+
+.filter-actions {
+	flex-direction: row;
+	align-items: flex-end;
+	gap: 8px;
+}
+
+.filter-actions .btn {
+	flex: 1;
+}
+
 /* Shared Form Grid (Transactions / Categories) */
 .form-grid {
 	display: grid;
@@ -1282,38 +1335,6 @@ select:focus {
 		padding-right: 12px;
 	}
 
-	.topbar-inner {
-		gap: 8px;
-		padding-top: 10px;
-		padding-bottom: 10px;
-	}
-
-	.nav {
-		width: 100%;
-		flex-wrap: nowrap;
-		overflow-x: auto;
-		-webkit-overflow-scrolling: touch;
-		scrollbar-width: none;
-		gap: 4px;
-	}
-
-	.nav::-webkit-scrollbar {
-		display: none;
-	}
-
-	.nav-link {
-		padding: 6px 10px;
-		font-size: 0.85rem;
-		white-space: nowrap;
-		flex-shrink: 0;
-	}
-
-	.main-content {
-		padding-top: 16px;
-		padding-bottom: 80px;
-		gap: 16px;
-	}
-
 	.btn {
 		padding: 7px 11px;
 		font-size: 0.85rem;
@@ -1338,7 +1359,65 @@ select:focus {
 	}
 }
 
+/* Mobile Floating Bottom Navigation Pill */
 @media (max-width: 639px) {
+	.topbar-inner {
+		min-height: 48px;
+		justify-content: center;
+		padding-top: 8px;
+		padding-bottom: 8px;
+	}
+
+	.nav {
+		position: fixed;
+		bottom: max(10px, env(safe-area-inset-bottom, 0px));
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 50;
+		width: auto;
+		flex-wrap: nowrap;
+		gap: 6px;
+		padding: 6px;
+		border-radius: 999px;
+		background: var(--floating-bg);
+		border: 1px solid var(--border-strong);
+		box-shadow: var(--floating-shadow);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+	}
+
+	.nav-text {
+		display: none;
+	}
+
+	.nav-link {
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border-radius: 999px;
+		transition: transform 0.1s ease;
+	}
+
+	.nav-link:active {
+		transform: scale(0.92);
+	}
+
+	.nav-icon {
+		width: 21px;
+		height: 21px;
+	}
+
+	.nav-link.active {
+		background: var(--primary);
+		color: #ffffff;
+	}
+
+	.main-content {
+		padding-top: 16px;
+		padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+		gap: 16px;
+	}
+
 	.btn-icon .btn-label {
 		display: none;
 	}
@@ -1367,6 +1446,7 @@ select:focus {
 	}
 
 	input[type="text"],
+	input[type="search"],
 	input[type="number"],
 	input[type="date"],
 	input[type="month"],
@@ -1423,6 +1503,14 @@ select:focus {
 
 	.form-grid {
 		grid-template-columns: repeat(2, 1fr);
+	}
+
+	.filter-grid {
+		grid-template-columns: 1fr 1fr 1fr auto;
+	}
+
+	.filter-actions .btn {
+		flex: 0 0 auto;
 	}
 
 	.recurring-form-grid {
