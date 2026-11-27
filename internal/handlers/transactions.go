@@ -36,6 +36,8 @@ type TransactionsView struct {
 	FilterCategoryID  int64
 	FilterTagID       int64
 	FilterMonth       string
+	FilterFrom        string
+	FilterTo          string
 	FilterQuery       string
 	Today             string
 	TotalCount        int
@@ -61,6 +63,18 @@ func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(r.URL.Query().Get("month")); raw != "" {
 		if _, err := time.Parse("2006-01", raw); err == nil {
 			filter.Month = raw
+		}
+	}
+	if filter.Month == "" {
+		if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
+			if _, err := time.Parse("2006-01-02", raw); err == nil {
+				filter.StartDate = raw
+			}
+		}
+		if raw := strings.TrimSpace(r.URL.Query().Get("to")); raw != "" {
+			if _, err := time.Parse("2006-01-02", raw); err == nil {
+				filter.EndDate = raw
+			}
 		}
 	}
 	if raw := strings.TrimSpace(r.URL.Query().Get("q")); raw != "" {
@@ -164,6 +178,8 @@ func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 			FilterCategoryID:  filter.CategoryID,
 			FilterTagID:       filter.TagID,
 			FilterMonth:       filter.Month,
+			FilterFrom:        filter.StartDate,
+			FilterTo:          filter.EndDate,
 			FilterQuery:       filter.Query,
 			Today:             todayISO(),
 			TotalCount:        len(txs),

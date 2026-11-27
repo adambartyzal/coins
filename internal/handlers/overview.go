@@ -26,7 +26,7 @@ type OverviewView struct {
 	Summary db.PeriodSummary
 
 	// Donut chart
-	Breakdown     []db.CategoryBreakdown
+	Breakdown     []BreakdownItem
 	DonutGradient template.CSS
 
 	// Bar chart
@@ -38,6 +38,12 @@ type OverviewView struct {
 	// Monthly budgets
 	BudgetMonthLabel string
 	Budgets          []BudgetItem
+}
+
+// BreakdownItem wraps a CategoryBreakdown with a drill-down link to filtered transactions.
+type BreakdownItem struct {
+	db.CategoryBreakdown
+	TransactionsURL string
 }
 
 // BarItem represents a paired Income + Expense bar column in the zero-JS Flexbox bar chart.
@@ -89,10 +95,23 @@ func (h *Handler) HandleOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	breakdown, err := h.store.GetExpenseBreakdownByCategory(ctx, startDate, endDate)
+	rawBreakdown, err := h.store.GetExpenseBreakdownByCategory(ctx, startDate, endDate)
 	if err != nil {
 		http.Error(w, "Failed to load expense breakdown: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+	breakdown := make([]BreakdownItem, 0, len(rawBreakdown))
+	for _, b := range rawBreakdown {
+		var txURL string
+		if period == "month" {
+			txURL = fmt.Sprintf("/transactions?category=%d&month=%s", b.CategoryID, anchor.Format("2006-01"))
+		} else {
+			txURL = fmt.Sprintf("/transactions?category=%d&from=%s&to=%s", b.CategoryID, startDate, endDate)
+		}
+		breakdown = append(breakdown, BreakdownItem{
+			CategoryBreakdown: b,
+			TransactionsURL:   txURL,
+		})
 	}
 
 	bars, barTitle, barMax, barCompact, err := h.buildBarChart(r, period, anchor, startDate, endDate)
@@ -146,7 +165,7 @@ func (h *Handler) HandleOverview(w http.ResponseWriter, r *http.Request) {
 		Today:            today.Format("2006-01-02"),
 		Summary:          summary,
 		Breakdown:        breakdown,
-		DonutGradient:    buildConicGradient(breakdown),
+		DonutGradient:    buildConicGradient(rawBreakdown),
 		BarChartTitle:    barTitle,
 		Bars:             bars,
 		BarMaxAmount:     barMax,

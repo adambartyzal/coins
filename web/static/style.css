@@ -699,6 +699,20 @@ select:focus {
 	min-width: 0;
 }
 
+.legend-link {
+	color: inherit;
+	text-decoration: none;
+	padding: 4px 6px;
+	margin: -4px -6px;
+	border-radius: 6px;
+	transition: background 0.15s ease;
+}
+
+.legend-link:hover {
+	text-decoration: none;
+	background: var(--surface-subtle);
+}
+
 .legend-swatch {
 	width: 12px;
 	height: 12px;

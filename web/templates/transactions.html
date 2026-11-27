@@ -2,7 +2,9 @@
 <section class="card">
   <div class="card-header">
     <h2 class="card-title">Filter Transactions</h2>
-    <span class="card-subtitle">{{.TotalCount}} shown</span>
+    <span class="card-subtitle">
+      {{if or .FilterFrom .FilterTo}}{{.FilterFrom}} – {{.FilterTo}} · {{end}}{{.TotalCount}} shown
+    </span>
   </div>
   <form method="GET" action="/transactions" class="quick-form">
     <div class="search-bar">

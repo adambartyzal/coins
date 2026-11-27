@@ -47,13 +47,15 @@
 
 			<ul class="donut-legend">
 				{{range .Breakdown}}
-				<li class="legend-item">
-					<span class="legend-swatch" style="background-color: {{.CategoryColor}};"></span>
-					<span class="legend-name">{{.CategoryIcon}} {{.CategoryName}}</span>
-					<span class="legend-meta">
-						<strong>{{formatMoney .Total}}</strong>
-						<span class="legend-pct">{{formatPct .Percentage}}</span>
-					</span>
+				<li>
+					<a href="{{.TransactionsURL}}" class="legend-item legend-link">
+						<span class="legend-swatch" style="background-color: {{.CategoryColor}};"></span>
+						<span class="legend-name">{{.CategoryIcon}} {{.CategoryName}}</span>
+						<span class="legend-meta">
+							<strong>{{formatMoney .Total}}</strong>
+							<span class="legend-pct">{{formatPct .Percentage}}</span>
+						</span>
+					</a>
 				</li>
 				{{end}}
 			</ul>
