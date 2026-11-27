@@ -331,6 +331,9 @@ type TransactionEditView struct {
 	IncomeCategories  []db.Category
 	Tags              []db.Tag
 	SelectedTags      map[int64]bool
+	Currencies        []db.Currency
+	InputAmount       string
+	SelectedCurrency  string
 	RedirectTo        string
 }
 
@@ -371,10 +374,22 @@ func (h *Handler) HandleEditTransaction(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Failed to load tags: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	currencies, err := h.store.ListCurrencies(ctx)
+	if err != nil {
+		http.Error(w, "Failed to load currencies: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	selected := make(map[int64]bool, len(tr.Tags))
 	for _, t := range tr.Tags {
 		selected[t.ID] = true
+	}
+
+	inputAmount := FormatInputMoney(tr.Amount)
+	selectedCurrency := db.BaseCurrencyCode
+	if tr.OriginalCurrency != "" && tr.OriginalAmount > 0 {
+		inputAmount = FormatInputMoney(tr.OriginalAmount)
+		selectedCurrency = tr.OriginalCurrency
 	}
 
 	h.render(w, r, "transaction_edit.html", PageData{
@@ -386,6 +401,9 @@ func (h *Handler) HandleEditTransaction(w http.ResponseWriter, r *http.Request) 
 			IncomeCategories:  incomeCats,
 			Tags:              tags,
 			SelectedTags:      selected,
+			Currencies:        currencies,
+			InputAmount:       inputAmount,
+			SelectedCurrency:  selectedCurrency,
 			RedirectTo:        redirectTo,
 		},
 	})
@@ -450,15 +468,38 @@ func (h *Handler) HandleUpdateTransaction(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	storedUpdateAmount := h.toBaseCents(r.Context(), amountCents, dateStr)
+	inputCurCode := strings.ToUpper(strings.TrimSpace(r.FormValue("currency")))
+	if inputCurCode == "" {
+		inputCurCode = db.BaseCurrencyCode
+	}
+
+	storedUpdateAmount := amountCents
+	var origAmount int64
+	var origCurrency string
+	exRate := 1.0
+
+	if inputCurCode != db.BaseCurrencyCode {
+		converted, rate, _, convErr := h.fx.Convert(r.Context(), h.store, amountCents, inputCurCode, db.BaseCurrencyCode, dateStr)
+		if convErr != nil {
+			http.Redirect(w, r, appendQueryParam(editURL, "err", "Could not convert "+inputCurCode+" to "+db.BaseCurrencyCode+"."), http.StatusSeeOther)
+			return
+		}
+		storedUpdateAmount = converted
+		origAmount = amountCents
+		origCurrency = inputCurCode
+		exRate = rate
+	}
 
 	err = h.store.UpdateTransaction(r.Context(), db.Transaction{
-		ID:         id,
-		Amount:     storedUpdateAmount,
-		Type:       txType,
-		CategoryID: catID,
-		Date:       dateStr,
-		Note:       r.FormValue("note"),
+		ID:               id,
+		Amount:           storedUpdateAmount,
+		Type:             txType,
+		CategoryID:       catID,
+		Date:             dateStr,
+		Note:             r.FormValue("note"),
+		OriginalAmount:   origAmount,
+		OriginalCurrency: origCurrency,
+		ExchangeRate:     exRate,
 	}, tagIDs)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {

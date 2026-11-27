@@ -2,7 +2,6 @@
 <section class="card">
 	<div class="card-header">
 		<h1 class="card-title">Add Transaction</h1>
-		<a href="/transactions" class="btn btn-ghost btn-sm">View All</a>
 	</div>
 
 	<form method="POST" action="/transactions" class="quick-form">
@@ -22,7 +21,7 @@
 			<div class="field">
 				<label for="tx-amount" class="field-label">Amount</label>
 				<div class="amount-currency-group">
-					<input type="number" id="tx-amount" name="amount" step="0.01" min="0.01" placeholder="0.00" required autofocus>
+					<input type="number" inputmode="decimal" id="tx-amount" name="amount" step="0.01" min="0.01" placeholder="0.00" required autofocus>
 					<select id="tx-currency" name="currency" aria-label="Currency" class="currency-select">
 						{{range .Currencies}}
 						<option value="{{.Code}}"{{if eq .Code $.ActiveCurrency.Code}} selected{{end}}>{{.Code}}</option>

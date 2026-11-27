@@ -399,10 +399,18 @@ func (s *Store) UpdateTransaction(ctx context.Context, t Transaction, tagIDs []i
 		_ = tx.Rollback()
 	}()
 
+	exRate := t.ExchangeRate
+	if exRate <= 0 {
+		exRate = 1.0
+	}
 	res, err := tx.ExecContext(
 		ctx,
-		`UPDATE transactions SET amount = ?, type = ?, category_id = ?, date = ?, note = ? WHERE id = ?`,
-		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note), t.ID,
+		`UPDATE transactions
+		 SET amount = ?, type = ?, category_id = ?, date = ?, note = ?,
+		     original_amount = ?, original_currency = ?, exchange_rate = ?
+		 WHERE id = ?`,
+		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
+		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate, t.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update transaction: %w", err)
