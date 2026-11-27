@@ -40,10 +40,12 @@ func (h *Handler) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			}
 		}
 
-		// No valid session: if no accounts exist yet, send straight to /register.
-		if count, err := h.store.CountUsers(r.Context()); err == nil && count == 0 {
-			http.Redirect(w, r, "/register", http.StatusSeeOther)
-			return
+		// No valid session: if no accounts exist yet and registration is allowed, send to /register.
+		if h.allowRegister {
+			if count, err := h.store.CountUsers(r.Context()); err == nil && count == 0 {
+				http.Redirect(w, r, "/register", http.StatusSeeOther)
+				return
+			}
 		}
 
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -52,8 +54,9 @@ func (h *Handler) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 // AuthView holds view data for /login and /register.
 type AuthView struct {
-	Email       string
-	IsFirstUser bool
+	Email         string
+	IsFirstUser   bool
+	AllowRegister bool
 }
 
 // HandleLoginPage renders GET /login.
@@ -63,9 +66,11 @@ func (h *Handler) HandleLoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, r, "login.html", PageData{
-		Title:    "Sign In",
-		HideNav:  true,
-		Data:     AuthView{},
+		Title:   "Sign In",
+		HideNav: true,
+		Data: AuthView{
+			AllowRegister: h.allowRegister,
+		},
 	})
 }
 
@@ -101,18 +106,27 @@ func (h *Handler) HandleRegisterPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
+	if !h.allowRegister {
+		redirectErr(w, r, "/login", "Registrations are currently closed.")
+		return
+	}
 	count, _ := h.store.CountUsers(r.Context())
 	h.render(w, r, "register.html", PageData{
 		Title:   "Create Account",
 		HideNav: true,
 		Data: AuthView{
-			IsFirstUser: count == 0,
+			IsFirstUser:   count == 0,
+			AllowRegister: true,
 		},
 	})
 }
 
 // HandleRegister handles POST /register.
 func (h *Handler) HandleRegister(w http.ResponseWriter, r *http.Request) {
+	if !h.allowRegister {
+		redirectErr(w, r, "/login", "Registrations are currently closed.")
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form submission", http.StatusBadRequest)
 		return

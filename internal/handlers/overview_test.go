@@ -489,6 +489,26 @@ func TestAuthAndMultiUserIsolation(t *testing.T) {
 	if afterRec.Code != http.StatusSeeOther || afterRec.Header().Get("Location") != "/login" {
 		t.Fatalf("expected redirect to /login after logout, got %d -> %q", afterRec.Code, afterRec.Header().Get("Location"))
 	}
+
+	// Disabling registrations blocks /register and hides the signup link on /login
+	h.SetAllowRegister(false)
+	loginRec := httptest.NewRecorder()
+	mux.ServeHTTP(loginRec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if strings.Contains(loginRec.Body.String(), "/register") {
+		t.Fatalf("expected /login to hide /register link when allowRegister=false")
+	}
+
+	botForm := url.Values{"email": {"bot@example.com"}, "password": {"botpass123"}, "password_confirm": {"botpass123"}}
+	botReq := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(botForm.Encode()))
+	botReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	botRec := httptest.NewRecorder()
+	mux.ServeHTTP(botRec, botReq)
+	if botRec.Code != http.StatusSeeOther || !strings.HasPrefix(botRec.Header().Get("Location"), "/login") {
+		t.Fatalf("expected POST /register blocked when allowRegister=false, got %d -> %q", botRec.Code, botRec.Header().Get("Location"))
+	}
+	if count, _ := store.CountUsers(t.Context()); count != 2 {
+		t.Fatalf("expected user count to remain 2, got %d", count)
+	}
 }
 
 func strconvFormatInt(v int64) string {

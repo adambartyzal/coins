@@ -20,6 +20,7 @@ var webFS embed.FS
 func main() {
 	port := flag.Int("port", 8080, "HTTP listen port")
 	dbPath := flag.String("db", "coins.db", "path to SQLite database file")
+	allowRegister := flag.Bool("allow-register", true, "allow new user registrations")
 	flag.Parse()
 
 	store, err := db.Open(*dbPath)
@@ -51,6 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to initialize handlers: %v", err)
 	}
+	h.SetAllowRegister(*allowRegister)
 
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux, staticFS)

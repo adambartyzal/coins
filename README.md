@@ -39,6 +39,7 @@ Then open [http://localhost:8080](http://localhost:8080) in your browser.
 |------|---------|-------------|
 | `-port` | `8080` | HTTP server port (listens on all interfaces for LAN access) |
 | `-db` | `coins.db` | Path to the SQLite database file |
+| `-allow-register` | `true` | Allow new user registrations on `/register` (set to `false` once accounts are created) |
 
 ### Accessing from your phone on the same network
 Because Coins listens on `:<port>` across all network interfaces, you can open `http://<your-computer-lan-ip>:8080` from iOS/Android on the same Wi-Fi network (ensure port `8080` is allowed by your firewall).

@@ -17,9 +17,10 @@ import (
 
 // Handler holds dependencies for all HTTP endpoints.
 type Handler struct {
-	store     *db.Store
-	templates map[string]*template.Template
-	fx        *fx.Converter
+	store         *db.Store
+	templates     map[string]*template.Template
+	fx            *fx.Converter
+	allowRegister bool
 }
 
 // FlashMessage displays feedback after POST actions (Redirect-After-POST).
@@ -40,8 +41,9 @@ type PageData struct {
 // New creates a Handler and parses embedded templates paired with layout.html.
 func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 	h := &Handler{
-		store: store,
-		fx:    fx.NewConverter(),
+		store:         store,
+		fx:            fx.NewConverter(),
+		allowRegister: true,
 	}
 
 	// Default FuncMap placeholders; per-request currency functions are bound in render().
@@ -109,6 +111,11 @@ func (h *Handler) displayCurrency(ctx context.Context) (db.Currency, float64) {
 // SetFXBaseURL overrides the exchange rate API base URL (used in tests).
 func (h *Handler) SetFXBaseURL(baseURL string) {
 	h.fx.BaseURL = baseURL
+}
+
+// SetAllowRegister enables or disables new user registration on /register.
+func (h *Handler) SetAllowRegister(allow bool) {
+	h.allowRegister = allow
 }
 
 func scaleCents(cents int64, rate float64) int64 {

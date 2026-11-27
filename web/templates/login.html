@@ -20,9 +20,11 @@
 			<button type="submit" class="btn btn-primary" style="width:100%; height:42px;">Sign In</button>
 		</form>
 
+		{{if .AllowRegister}}
 		<p class="auth-switch">
 			Don't have an account? <a href="/register">Create one</a>
 		</p>
+		{{end}}
 	</div>
 </section>
 {{end}}
