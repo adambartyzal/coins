@@ -11,16 +11,21 @@ import (
 
 // --- Categories ---
 
-// ListCategories returns all categories for the current user, optionally filtered by type.
+// ListCategories returns all categories for the current user, optionally filtered by type,
+// ordered from most frequently used (by transaction count) to least frequently used.
 func (s *Store) ListCategories(ctx context.Context, catType string) ([]Category, error) {
 	uid := UserIDFromContext(ctx)
-	query := `SELECT id, name, type, color, icon, monthly_budget FROM categories WHERE user_id = ?`
+	query := `
+		SELECT c.id, c.name, c.type, c.color, c.icon, c.monthly_budget
+		FROM categories c
+		LEFT JOIN transactions t ON t.category_id = c.id AND t.user_id = c.user_id
+		WHERE c.user_id = ?`
 	args := []any{uid}
 	if catType != "" {
-		query += ` AND type = ?`
+		query += ` AND c.type = ?`
 		args = append(args, catType)
 	}
-	query += ` ORDER BY type ASC, name ASC`
+	query += ` GROUP BY c.id, c.name, c.type, c.color, c.icon, c.monthly_budget ORDER BY COUNT(t.id) DESC, c.name ASC`
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

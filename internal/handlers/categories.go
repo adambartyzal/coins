@@ -11,8 +11,9 @@ import (
 
 // CategoriesView holds view data for GET /categories.
 type CategoriesView struct {
-	ExpenseCategories []db.Category
-	IncomeCategories  []db.Category
+	ExpenseCategories  []db.Category
+	IncomeCategories   []db.Category
+	TransferCategories []db.Category
 }
 
 // HandleCategories renders GET /categories.
@@ -29,13 +30,19 @@ func (h *Handler) HandleCategories(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to load income categories: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	transferCats, err := h.store.ListCategories(ctx, db.TypeTransfer)
+	if err != nil {
+		http.Error(w, "Failed to load transfer categories: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	h.render(w, r, "categories.html", PageData{
 		Title:     "Categories & Budgets",
 		ActiveNav: "settings",
 		Data: CategoriesView{
-			ExpenseCategories: expenseCats,
-			IncomeCategories:  incomeCats,
+			ExpenseCategories:  expenseCats,
+			IncomeCategories:   incomeCats,
+			TransferCategories: transferCats,
 		},
 	})
 }
@@ -54,8 +61,8 @@ func (h *Handler) HandleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	catType := strings.TrimSpace(r.FormValue("type"))
-	if catType != db.TypeExpense && catType != db.TypeIncome {
-		http.Redirect(w, r, appendQueryParam("/categories", "err", "Category type must be expense or income."), http.StatusSeeOther)
+	if !isValidType(catType) {
+		http.Redirect(w, r, appendQueryParam("/categories", "err", "Category type must be expense, income, or transfer."), http.StatusSeeOther)
 		return
 	}
 
@@ -69,7 +76,7 @@ func (h *Handler) HandleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, appendQueryParam("/categories", "err", "Invalid monthly budget amount."), http.StatusSeeOther)
 		return
 	}
-	if catType == db.TypeIncome {
+	if catType != db.TypeExpense {
 		budgetCents = 0
 	} else if budgetCents > 0 {
 		budgetCents = h.toBaseCents(r.Context(), budgetCents, todayISO())
@@ -125,7 +132,7 @@ func (h *Handler) HandleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, appendQueryParam("/categories", "err", "Invalid monthly budget amount."), http.StatusSeeOther)
 		return
 	}
-	if existing.Type == db.TypeIncome {
+	if existing.Type != db.TypeExpense {
 		budgetCents = 0
 	} else if budgetCents > 0 {
 		budgetCents = h.toBaseCents(r.Context(), budgetCents, todayISO())

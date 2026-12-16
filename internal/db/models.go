@@ -39,8 +39,9 @@ type Currency struct {
 }
 
 const (
-	TypeExpense = "expense"
-	TypeIncome  = "income"
+	TypeExpense  = "expense"
+	TypeIncome   = "income"
+	TypeTransfer = "transfer"
 
 	FreqWeekly  = "weekly"
 	FreqMonthly = "monthly"

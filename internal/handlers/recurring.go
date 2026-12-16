@@ -13,11 +13,12 @@ import (
 
 // RecurringView holds view data for GET /recurring.
 type RecurringView struct {
-	Rules             []db.RecurringRule
-	ExpenseCategories []db.Category
-	IncomeCategories  []db.Category
-	Tags              []db.Tag
-	Today             string
+	Rules              []db.RecurringRule
+	ExpenseCategories  []db.Category
+	IncomeCategories   []db.Category
+	TransferCategories []db.Category
+	Tags               []db.Tag
+	Today              string
 }
 
 // HandleRecurring renders GET /recurring.
@@ -41,11 +42,12 @@ func (h *Handler) HandleRecurring(w http.ResponseWriter, r *http.Request) {
 		Title:     "Recurring",
 		ActiveNav: "settings",
 		Data: RecurringView{
-			Rules:             rules,
-			ExpenseCategories: opts.ExpenseCategories,
-			IncomeCategories:  opts.IncomeCategories,
-			Tags:              opts.Tags,
-			Today:             todayISO(),
+			Rules:              rules,
+			ExpenseCategories:  opts.ExpenseCategories,
+			IncomeCategories:   opts.IncomeCategories,
+			TransferCategories: opts.TransferCategories,
+			Tags:               opts.Tags,
+			Today:              todayISO(),
 		},
 	})
 }
@@ -79,11 +81,12 @@ func (h *Handler) HandleCreateRecurring(w http.ResponseWriter, r *http.Request) 
 
 // RecurringEditView holds view data for GET /recurring/{id}/edit.
 type RecurringEditView struct {
-	Rule              db.RecurringRule
-	ExpenseCategories []db.Category
-	IncomeCategories  []db.Category
-	Tags              []db.Tag
-	SelectedTags      map[int64]bool
+	Rule               db.RecurringRule
+	ExpenseCategories  []db.Category
+	IncomeCategories   []db.Category
+	TransferCategories []db.Category
+	Tags               []db.Tag
+	SelectedTags       map[int64]bool
 }
 
 // HandleEditRecurring renders GET /recurring/{id}/edit.
@@ -121,11 +124,12 @@ func (h *Handler) HandleEditRecurring(w http.ResponseWriter, r *http.Request) {
 		Title:     "Edit Recurring Rule",
 		ActiveNav: "settings",
 		Data: RecurringEditView{
-			Rule:              rule,
-			ExpenseCategories: opts.ExpenseCategories,
-			IncomeCategories:  opts.IncomeCategories,
-			Tags:              opts.Tags,
-			SelectedTags:      selected,
+			Rule:               rule,
+			ExpenseCategories:  opts.ExpenseCategories,
+			IncomeCategories:   opts.IncomeCategories,
+			TransferCategories: opts.TransferCategories,
+			Tags:               opts.Tags,
+			SelectedTags:       selected,
 		},
 	})
 }
@@ -191,23 +195,15 @@ func (h *Handler) parseRecurringForm(r *http.Request, allowEmptyNextDate bool) (
 		return db.RecurringRule{}, nil, "Please enter a valid positive amount."
 	}
 
-	catID, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
-	if err != nil || catID <= 0 {
-		return db.RecurringRule{}, nil, "Please select a category."
-	}
-
-	cat, err := h.store.GetCategory(r.Context(), catID)
-	if err != nil {
-		return db.RecurringRule{}, nil, "Selected category does not exist."
-	}
-
 	txType := strings.TrimSpace(r.FormValue("type"))
-	if txType != db.TypeExpense && txType != db.TypeIncome {
+	cat, catErr := h.resolveCategory(r.Context(), r, txType)
+	if catErr != "" {
+		return db.RecurringRule{}, nil, catErr
+	}
+	if !isValidType(txType) {
 		txType = cat.Type
 	}
-	if txType != cat.Type {
-		return db.RecurringRule{}, nil, "Selected category belongs to " + cat.Type + "s, not " + txType + "s."
-	}
+	catID := cat.ID
 
 	freq := strings.TrimSpace(r.FormValue("frequency"))
 	if freq != db.FreqWeekly && freq != db.FreqMonthly && freq != db.FreqYearly {

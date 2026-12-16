@@ -252,6 +252,7 @@ func seedStarterDataForUserTx(ctx context.Context, tx *sql.Tx, userID int64) err
 		{name: "Health", catType: TypeExpense, color: "#e84393", icon: "💊", monthlyBudget: 0},
 		{name: "Salary", catType: TypeIncome, color: "#27ae60", icon: "💼", monthlyBudget: 0},
 		{name: "Freelance", catType: TypeIncome, color: "#16a085", icon: "💻", monthlyBudget: 0},
+		{name: "Transfer", catType: TypeTransfer, color: "#64748b", icon: "🔄", monthlyBudget: 0},
 	}
 	for _, c := range starterCategories {
 		if _, err := tx.ExecContext(

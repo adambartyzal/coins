@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS categories (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	user_id INTEGER NOT NULL DEFAULT 0,
 	name TEXT NOT NULL,
-	type TEXT NOT NULL CHECK(type IN ('expense', 'income')),
+	type TEXT NOT NULL CHECK(type IN ('expense', 'income', 'transfer')),
 	color TEXT NOT NULL,
 	icon TEXT NOT NULL DEFAULT '',
 	monthly_budget INTEGER NOT NULL DEFAULT 0
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	user_id INTEGER NOT NULL DEFAULT 0,
 	amount INTEGER NOT NULL CHECK(amount > 0),
-	type TEXT NOT NULL CHECK(type IN ('expense', 'income')),
+	type TEXT NOT NULL CHECK(type IN ('expense', 'income', 'transfer')),
 	category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
 	date TEXT NOT NULL,
 	note TEXT NOT NULL DEFAULT '',
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS recurring_rules (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	user_id INTEGER NOT NULL DEFAULT 0,
 	amount INTEGER NOT NULL CHECK(amount > 0),
-	type TEXT NOT NULL CHECK(type IN ('expense', 'income')),
+	type TEXT NOT NULL CHECK(type IN ('expense', 'income', 'transfer')),
 	category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
 	frequency TEXT NOT NULL CHECK(frequency IN ('weekly', 'monthly', 'yearly')),
 	next_date TEXT NOT NULL,
@@ -186,7 +186,98 @@ func (s *Store) migrate() error {
 	if err := s.migrateTagsUniqueConstraint(); err != nil {
 		return err
 	}
+
+	// Migrate legacy CHECK(type IN ('expense', 'income')) tables to also allow 'transfer'.
+	if err := s.migrateTransferTypeChecks(); err != nil {
+		return err
+	}
 	return nil
+}
+
+func (s *Store) migrateTransferTypeChecks() error {
+	var catSQL string
+	if err := s.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'categories'`).Scan(&catSQL); err != nil {
+		return nil
+	}
+	if strings.Contains(strings.ToLower(catSQL), "'transfer'") {
+		return nil
+	}
+
+	if _, err := s.db.Exec(`PRAGMA foreign_keys = OFF;`); err != nil {
+		return fmt.Errorf("disable fk for transfer migration: %w", err)
+	}
+	defer func() {
+		_, _ = s.db.Exec(`PRAGMA foreign_keys = ON;`)
+	}()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin transfer migration tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`
+		CREATE TABLE categories_new (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL DEFAULT 0,
+			name TEXT NOT NULL,
+			type TEXT NOT NULL CHECK(type IN ('expense', 'income', 'transfer')),
+			color TEXT NOT NULL,
+			icon TEXT NOT NULL DEFAULT '',
+			monthly_budget INTEGER NOT NULL DEFAULT 0
+		);
+		INSERT INTO categories_new (id, user_id, name, type, color, icon, monthly_budget)
+		SELECT id, user_id, name, type, color, icon, monthly_budget FROM categories;
+		DROP TABLE categories;
+		ALTER TABLE categories_new RENAME TO categories;
+		CREATE INDEX IF NOT EXISTS idx_categories_user_id ON categories(user_id);
+
+		CREATE TABLE transactions_new (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL DEFAULT 0,
+			amount INTEGER NOT NULL CHECK(amount > 0),
+			type TEXT NOT NULL CHECK(type IN ('expense', 'income', 'transfer')),
+			category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+			date TEXT NOT NULL,
+			note TEXT NOT NULL DEFAULT '',
+			original_amount INTEGER NOT NULL DEFAULT 0,
+			original_currency TEXT NOT NULL DEFAULT '',
+			exchange_rate REAL NOT NULL DEFAULT 1.0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+		INSERT INTO transactions_new (id, user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate, created_at)
+		SELECT id, user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate, created_at FROM transactions;
+		DROP TABLE transactions;
+		ALTER TABLE transactions_new RENAME TO transactions;
+		CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
+		CREATE INDEX IF NOT EXISTS idx_transactions_type_date ON transactions(type, date);
+		CREATE INDEX IF NOT EXISTS idx_transactions_category_id ON transactions(category_id);
+		CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, date);
+
+		CREATE TABLE recurring_rules_new (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL DEFAULT 0,
+			amount INTEGER NOT NULL CHECK(amount > 0),
+			type TEXT NOT NULL CHECK(type IN ('expense', 'income', 'transfer')),
+			category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+			frequency TEXT NOT NULL CHECK(frequency IN ('weekly', 'monthly', 'yearly')),
+			next_date TEXT NOT NULL,
+			end_date TEXT NOT NULL DEFAULT '',
+			note TEXT NOT NULL DEFAULT '',
+			active INTEGER NOT NULL DEFAULT 1,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+		INSERT INTO recurring_rules_new (id, user_id, amount, type, category_id, frequency, next_date, end_date, note, active, created_at)
+		SELECT id, user_id, amount, type, category_id, frequency, next_date, end_date, note, active, created_at FROM recurring_rules;
+		DROP TABLE recurring_rules;
+		ALTER TABLE recurring_rules_new RENAME TO recurring_rules;
+		CREATE INDEX IF NOT EXISTS idx_recurring_rules_due ON recurring_rules(active, next_date);
+		CREATE INDEX IF NOT EXISTS idx_recurring_rules_category_id ON recurring_rules(category_id);
+		CREATE INDEX IF NOT EXISTS idx_recurring_rules_user_due ON recurring_rules(user_id, active, next_date);
+	`); err != nil {
+		return fmt.Errorf("migrate transfer type checks: %w", err)
+	}
+	return tx.Commit()
 }
 
 func (s *Store) migrateTagsUniqueConstraint() error {

@@ -4,12 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"coins/internal/db"
 )
+
+const transactionsPerPage = 50
 
 // TransactionDateGroup groups transactions under a single YYYY-MM-DD header.
 type TransactionDateGroup struct {
@@ -37,6 +40,10 @@ type TransactionsView struct {
 	FilterTo         string
 	FilterQuery      string
 	TotalCount       int
+	Page             int
+	TotalPages       int
+	PrevPageURL      string
+	NextPageURL      string
 }
 
 // HandleTransactions renders GET /transactions with optional filtering and free-text search.
@@ -69,11 +76,41 @@ func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	totalCount := len(txs)
+	totalPages := (totalCount + transactionsPerPage - 1) / transactionsPerPage
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	page := 1
+	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && p > 0 {
+		page = p
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+	start := (page - 1) * transactionsPerPage
+	end := start + transactionsPerPage
+	if start > totalCount {
+		start = totalCount
+	}
+	if end > totalCount {
+		end = totalCount
+	}
+	pageTxs := txs[start:end]
+
+	var prevPageURL, nextPageURL string
+	if page > 1 {
+		prevPageURL = buildTransactionsPageURL(r.URL.Query(), page-1)
+	}
+	if page < totalPages {
+		nextPageURL = buildTransactionsPageURL(r.URL.Query(), page+1)
+	}
+
 	h.render(w, r, "transactions.html", PageData{
 		Title:     "Transactions",
 		ActiveNav: "transactions",
 		Data: TransactionsView{
-			Groups:           groupTransactionsByDate(txs),
+			Groups:           groupTransactionsByDate(pageTxs),
 			Categories:       categories,
 			Tags:             tags,
 			Months:           buildMonthOptions(rawMonths, filter.Month),
@@ -83,9 +120,30 @@ func (h *Handler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
 			FilterFrom:       filter.StartDate,
 			FilterTo:         filter.EndDate,
 			FilterQuery:      filter.Query,
-			TotalCount:       len(txs),
+			TotalCount:       totalCount,
+			Page:             page,
+			TotalPages:       totalPages,
+			PrevPageURL:      prevPageURL,
+			NextPageURL:      nextPageURL,
 		},
 	})
+}
+
+func buildTransactionsPageURL(q url.Values, page int) string {
+	params := url.Values{}
+	for _, key := range []string{"q", "month", "category", "tag", "from", "to"} {
+		if v := strings.TrimSpace(q.Get(key)); v != "" {
+			params.Set(key, v)
+		}
+	}
+	if page > 1 {
+		params.Set("page", strconv.Itoa(page))
+	}
+	encoded := params.Encode()
+	if encoded == "" {
+		return "/transactions"
+	}
+	return "/transactions?" + encoded
 }
 
 func parseTransactionFilter(r *http.Request) db.TransactionFilter {
@@ -164,12 +222,13 @@ func groupTransactionsByDate(txs []db.Transaction) []TransactionDateGroup {
 
 // TransactionNewView holds view data for GET /add.
 type TransactionNewView struct {
-	ExpenseCategories []db.Category
-	IncomeCategories  []db.Category
-	Tags              []db.Tag
-	Currencies        []db.Currency
-	ActiveCurrency    db.Currency
-	Today             string
+	ExpenseCategories  []db.Category
+	IncomeCategories   []db.Category
+	TransferCategories []db.Category
+	Tags               []db.Tag
+	Currencies         []db.Currency
+	ActiveCurrency     db.Currency
+	Today              string
 }
 
 // HandleNewTransaction renders GET /add (dedicated quick transaction entry page).
@@ -192,12 +251,13 @@ func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
 		Title:     "Add Transaction",
 		ActiveNav: "add",
 		Data: TransactionNewView{
-			ExpenseCategories: opts.ExpenseCategories,
-			IncomeCategories:  opts.IncomeCategories,
-			Tags:              opts.Tags,
-			Currencies:        currencies,
-			ActiveCurrency:    activeCur,
-			Today:             todayISO(),
+			ExpenseCategories:  opts.ExpenseCategories,
+			IncomeCategories:   opts.IncomeCategories,
+			TransferCategories: opts.TransferCategories,
+			Tags:               opts.Tags,
+			Currencies:         currencies,
+			ActiveCurrency:     activeCur,
+			Today:              todayISO(),
 		},
 	})
 }
@@ -231,15 +291,16 @@ func (h *Handler) HandleCreateTransaction(w http.ResponseWriter, r *http.Request
 
 // TransactionEditView holds view data for GET /transactions/{id}/edit.
 type TransactionEditView struct {
-	Transaction       db.Transaction
-	ExpenseCategories []db.Category
-	IncomeCategories  []db.Category
-	Tags              []db.Tag
-	SelectedTags      map[int64]bool
-	Currencies        []db.Currency
-	InputAmount       string
-	SelectedCurrency  string
-	RedirectTo        string
+	Transaction        db.Transaction
+	ExpenseCategories  []db.Category
+	IncomeCategories   []db.Category
+	TransferCategories []db.Category
+	Tags               []db.Tag
+	SelectedTags       map[int64]bool
+	Currencies         []db.Currency
+	InputAmount        string
+	SelectedCurrency   string
+	RedirectTo         string
 }
 
 // HandleEditTransaction renders GET /transactions/{id}/edit.
@@ -291,15 +352,16 @@ func (h *Handler) HandleEditTransaction(w http.ResponseWriter, r *http.Request) 
 		Title:     "Edit Transaction",
 		ActiveNav: "transactions",
 		Data: TransactionEditView{
-			Transaction:       tr,
-			ExpenseCategories: opts.ExpenseCategories,
-			IncomeCategories:  opts.IncomeCategories,
-			Tags:              opts.Tags,
-			SelectedTags:      selected,
-			Currencies:        currencies,
-			InputAmount:       inputAmount,
-			SelectedCurrency:  selectedCurrency,
-			RedirectTo:        redirectTo,
+			Transaction:        tr,
+			ExpenseCategories:  opts.ExpenseCategories,
+			IncomeCategories:   opts.IncomeCategories,
+			TransferCategories: opts.TransferCategories,
+			Tags:               opts.Tags,
+			SelectedTags:       selected,
+			Currencies:         currencies,
+			InputAmount:        inputAmount,
+			SelectedCurrency:   selectedCurrency,
+			RedirectTo:         redirectTo,
 		},
 	})
 }
@@ -370,23 +432,15 @@ func (h *Handler) parseTransactionForm(r *http.Request, defaultCurrency string, 
 		return db.Transaction{}, nil, "", "Please enter a valid positive amount."
 	}
 
-	catID, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
-	if err != nil || catID <= 0 {
-		return db.Transaction{}, nil, "", "Please select a category."
-	}
-
-	cat, err := h.store.GetCategory(r.Context(), catID)
-	if err != nil {
-		return db.Transaction{}, nil, "", "Selected category does not exist."
-	}
-
 	txType := strings.TrimSpace(r.FormValue("type"))
-	if txType != db.TypeExpense && txType != db.TypeIncome {
+	cat, catErr := h.resolveCategory(r.Context(), r, txType)
+	if catErr != "" {
+		return db.Transaction{}, nil, "", catErr
+	}
+	if !isValidType(txType) {
 		txType = cat.Type
 	}
-	if txType != cat.Type {
-		return db.Transaction{}, nil, "", "Selected category belongs to " + cat.Type + "s, not " + txType + "s."
-	}
+	catID := cat.ID
 
 	dateStr := strings.TrimSpace(r.FormValue("date"))
 	if dateStr == "" && allowEmptyDate {

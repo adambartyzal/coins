@@ -3,8 +3,10 @@ package handlers
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"coins/internal/db"
@@ -13,7 +15,88 @@ import (
 const (
 	sessionCookieName = "coins_session"
 	sessionTTL        = 30 * 24 * time.Hour
+
+	loginMaxFailures = 5
+	loginRateWindow  = 5 * time.Minute
 )
+
+// loginRateLimiter tracks recent failed login attempts per client IP.
+type loginRateLimiter struct {
+	mu       sync.Mutex
+	attempts map[string][]time.Time
+}
+
+func newLoginRateLimiter() *loginRateLimiter {
+	return &loginRateLimiter{
+		attempts: make(map[string][]time.Time),
+	}
+}
+
+func (l *loginRateLimiter) allow(ip string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	cutoff := now.Add(-loginRateWindow)
+	recent := pruneTimestamps(l.attempts[ip], cutoff)
+	if len(recent) == 0 {
+		delete(l.attempts, ip)
+		return true
+	}
+	l.attempts[ip] = recent
+	return len(recent) < loginMaxFailures
+}
+
+func (l *loginRateLimiter) recordFailure(ip string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	cutoff := now.Add(-loginRateWindow)
+	if len(l.attempts) > 1000 {
+		for k, ts := range l.attempts {
+			pruned := pruneTimestamps(ts, cutoff)
+			if len(pruned) == 0 {
+				delete(l.attempts, k)
+			} else {
+				l.attempts[k] = pruned
+			}
+		}
+	}
+	recent := pruneTimestamps(l.attempts[ip], cutoff)
+	l.attempts[ip] = append(recent, now)
+}
+
+func (l *loginRateLimiter) reset(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.attempts, ip)
+}
+
+func pruneTimestamps(ts []time.Time, cutoff time.Time) []time.Time {
+	n := 0
+	for _, t := range ts {
+		if t.After(cutoff) {
+			ts[n] = t
+			n++
+		}
+	}
+	return ts[:n]
+}
+
+func clientIP(r *http.Request) string {
+	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+		return cf
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if ip, _, ok := strings.Cut(xff, ","); ok {
+			return strings.TrimSpace(ip)
+		}
+		return xff
+	}
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
 
 type authUserContextKey struct{}
 
@@ -81,14 +164,23 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ip := clientIP(r)
+	now := time.Now()
+	if !h.loginLimiter.allow(ip, now) {
+		redirectErr(w, r, "/login", "Too many failed login attempts. Please try again in a few minutes.")
+		return
+	}
+
 	email := strings.TrimSpace(r.FormValue("email"))
 	password := r.FormValue("password")
 
 	user, err := h.store.AuthenticateUser(r.Context(), email, password)
 	if err != nil {
+		h.loginLimiter.recordFailure(ip, now)
 		redirectErr(w, r, "/login", "Invalid email or password.")
 		return
 	}
+	h.loginLimiter.reset(ip)
 
 	token, err := h.store.CreateSession(r.Context(), user.ID, sessionTTL)
 	if err != nil {

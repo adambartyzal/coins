@@ -23,6 +23,7 @@
         <select id="nc-type" name="type">
           <option value="expense" selected>Expense</option>
           <option value="income">Income</option>
+          <option value="transfer">Transfer</option>
         </select>
       </div>
       <div class="field">
@@ -75,6 +76,33 @@
           <input name="name" type="text" value="{{.Name}}" aria-label="Name" required>
           <input name="monthly_budget" type="hidden" value="0">
           <span class="text-muted" style="font-size:0.85rem;">Income</span>
+          <button type="submit" class="btn btn-secondary">Save</button>
+        </form>
+        <form method="POST" action="/categories/{{.ID}}/delete">
+          <button type="submit" class="btn btn-danger-ghost btn-icon" title="Delete" aria-label="Delete">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            <span class="btn-label">Delete</span>
+          </button>
+        </form>
+      </div>
+    {{end}}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2 class="card-title">Transfer Categories</h2>
+    <span class="card-subtitle">Excluded from Expense &amp; Income statistics</span>
+  </div>
+  <div class="cat-list">
+    {{range .TransferCategories}}
+      <div class="cat-edit-row">
+        <form method="POST" action="/categories/{{.ID}}/update" style="display:contents;">
+          <input name="icon" type="text" value="{{.Icon}}" aria-label="Icon" maxlength="8">
+          <input name="color" type="color" value="{{.Color}}" aria-label="Color">
+          <input name="name" type="text" value="{{.Name}}" aria-label="Name" required>
+          <input name="monthly_budget" type="hidden" value="0">
+          <span class="text-muted" style="font-size:0.85rem;">Transfer</span>
           <button type="submit" class="btn btn-secondary">Save</button>
         </form>
         <form method="POST" action="/categories/{{.ID}}/delete">

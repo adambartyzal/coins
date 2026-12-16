@@ -9,33 +9,35 @@
 		<div class="recurring-form-grid">
 			<div class="field">
 				<span class="field-label">Type</span>
-				<div class="type-toggle">
+				<div class="type-toggle type-toggle-3">
 					<input type="radio" id="erec-type-expense" name="type" value="expense"{{if eq .Rule.Type "expense"}} checked{{end}}>
 					<label for="erec-type-expense" class="type-pill type-pill-expense">Expense</label>
 					<input type="radio" id="erec-type-income" name="type" value="income"{{if eq .Rule.Type "income"}} checked{{end}}>
 					<label for="erec-type-income" class="type-pill type-pill-income">Income</label>
+					<input type="radio" id="erec-type-transfer" name="type" value="transfer"{{if eq .Rule.Type "transfer"}} checked{{end}}>
+					<label for="erec-type-transfer" class="type-pill type-pill-transfer">Transfer</label>
 				</div>
+			</div>
+
+			<div class="field">
+				<label for="erec-category" class="field-label">Category</label>
+				<input type="text" id="erec-category" name="category" list="erec-category-list" value="{{.Rule.CategoryName}}" placeholder="Type to search (e.g. Bills)..." autocomplete="off" required>
+				<datalist id="erec-category-list">
+					{{range .ExpenseCategories}}
+					<option value="{{.Name}}">{{.Icon}} {{.Name}}</option>
+					{{end}}
+					{{range .IncomeCategories}}
+					<option value="{{.Name}}">{{.Icon}} {{.Name}} (Income)</option>
+					{{end}}
+					{{range .TransferCategories}}
+					<option value="{{.Name}}">{{.Icon}} {{.Name}} (Transfer)</option>
+					{{end}}
+				</datalist>
 			</div>
 
 			<div class="field">
 				<label for="erec-amount" class="field-label">Amount ({{currencySymbol}})</label>
 				<input type="number" inputmode="decimal" id="erec-amount" name="amount" step="0.01" min="0.01" value="{{formatInputMoney .Rule.Amount}}" required>
-			</div>
-
-			<div class="field">
-				<label for="erec-category" class="field-label">Category</label>
-				<select id="erec-category" name="category_id" required>
-					<optgroup label="Expenses">
-						{{range .ExpenseCategories}}
-						<option value="{{.ID}}"{{if eq .ID $.Rule.CategoryID}} selected{{end}}>{{.Icon}} {{.Name}}</option>
-						{{end}}
-					</optgroup>
-					<optgroup label="Income">
-						{{range .IncomeCategories}}
-						<option value="{{.ID}}"{{if eq .ID $.Rule.CategoryID}} selected{{end}}>{{.Icon}} {{.Name}}</option>
-						{{end}}
-					</optgroup>
-				</select>
 			</div>
 
 			<div class="field">

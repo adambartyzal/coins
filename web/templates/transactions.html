@@ -74,8 +74,8 @@
             </div>
             <div class="tx-right">
               <div class="tx-amount-wrap">
-                <span class="tx-amount{{if eq .Type "income"}} text-income{{else}} text-expense{{end}}">
-                  {{if eq .Type "income"}}+{{else}}-{{end}}{{formatMoney .Amount}}
+                <span class="tx-amount{{if eq .Type "income"}} text-income{{else if eq .Type "transfer"}} text-transfer{{else}} text-expense{{end}}">
+                  {{if eq .Type "income"}}+{{else if eq .Type "transfer"}}⇄ {{else}}-{{end}}{{formatMoney .Amount}}
                 </span>
                 {{if and .OriginalCurrency (gt .OriginalAmount 0)}}
                   <span class="tx-orig-amount">{{formatRawInputMoney .OriginalAmount}} {{.OriginalCurrency}}</span>
@@ -86,6 +86,21 @@
           </a>
         {{end}}
       </div>
+    {{end}}
+    {{if gt .TotalPages 1}}
+      <nav class="pagination" aria-label="Transactions pagination">
+        {{if .PrevPageURL}}
+          <a href="{{.PrevPageURL}}" class="btn btn-ghost btn-sm">&lsaquo; Previous</a>
+        {{else}}
+          <span class="btn btn-ghost btn-sm pagination-disabled" aria-disabled="true">&lsaquo; Previous</span>
+        {{end}}
+        <span class="pagination-info">Page {{.Page}} of {{.TotalPages}}</span>
+        {{if .NextPageURL}}
+          <a href="{{.NextPageURL}}" class="btn btn-ghost btn-sm">Next &rsaquo;</a>
+        {{else}}
+          <span class="btn btn-ghost btn-sm pagination-disabled" aria-disabled="true">Next &rsaquo;</span>
+        {{end}}
+      </nav>
     {{end}}
   {{else}}
     <div class="empty-state">No transactions match the selected filters.</div>

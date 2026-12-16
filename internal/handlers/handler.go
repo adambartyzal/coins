@@ -21,6 +21,7 @@ type Handler struct {
 	templates     map[string]*template.Template
 	fx            *fx.Converter
 	allowRegister bool
+	loginLimiter  *loginRateLimiter
 }
 
 // FlashMessage displays feedback after POST actions (Redirect-After-POST).
@@ -44,6 +45,7 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 		store:         store,
 		fx:            fx.NewConverter(),
 		allowRegister: true,
+		loginLimiter:  newLoginRateLimiter(),
 	}
 
 	// Default FuncMap placeholders; per-request currency functions are bound in render().
@@ -329,9 +331,10 @@ func todayISO() string {
 
 // formOptions holds category and tag lists shared by transaction and recurring forms.
 type formOptions struct {
-	ExpenseCategories []db.Category
-	IncomeCategories  []db.Category
-	Tags              []db.Tag
+	ExpenseCategories  []db.Category
+	IncomeCategories   []db.Category
+	TransferCategories []db.Category
+	Tags               []db.Tag
 }
 
 func (h *Handler) loadFormOptions(ctx context.Context) (formOptions, error) {
@@ -343,15 +346,93 @@ func (h *Handler) loadFormOptions(ctx context.Context) (formOptions, error) {
 	if err != nil {
 		return formOptions{}, fmt.Errorf("load income categories: %w", err)
 	}
+	transferCats, err := h.store.ListCategories(ctx, db.TypeTransfer)
+	if err != nil {
+		return formOptions{}, fmt.Errorf("load transfer categories: %w", err)
+	}
 	tags, err := h.store.ListTags(ctx)
 	if err != nil {
 		return formOptions{}, fmt.Errorf("load tags: %w", err)
 	}
 	return formOptions{
-		ExpenseCategories: expenseCats,
-		IncomeCategories:  incomeCats,
-		Tags:              tags,
+		ExpenseCategories:  expenseCats,
+		IncomeCategories:   incomeCats,
+		TransferCategories: transferCats,
+		Tags:               tags,
 	}, nil
+}
+
+func isValidType(t string) bool {
+	return t == db.TypeExpense || t == db.TypeIncome || t == db.TypeTransfer
+}
+
+// resolveCategory resolves a category from either category_id (numeric) or category (type-ahead text).
+// When resolving by text, categories are searched in usage-frequency order (most frequent first),
+// preferring categories matching txType: exact match -> prefix match -> substring match.
+func (h *Handler) resolveCategory(ctx context.Context, r *http.Request, txType string) (db.Category, string) {
+	if rawID := strings.TrimSpace(r.FormValue("category_id")); rawID != "" {
+		catID, err := strconv.ParseInt(rawID, 10, 64)
+		if err != nil || catID <= 0 {
+			return db.Category{}, "Please select a category."
+		}
+		cat, err := h.store.GetCategory(ctx, catID)
+		if err != nil {
+			return db.Category{}, "Selected category does not exist."
+		}
+		if isValidType(txType) && txType != cat.Type {
+			return db.Category{}, "Selected category belongs to " + cat.Type + "s, not " + txType + "s."
+		}
+		return cat, ""
+	}
+
+	rawName := strings.TrimSpace(r.FormValue("category"))
+	if rawName == "" {
+		return db.Category{}, "Please select a category."
+	}
+	needle := strings.ToLower(rawName)
+
+	allCats, err := h.store.ListCategories(ctx, "")
+	if err != nil {
+		return db.Category{}, "Could not load categories."
+	}
+
+	var sameType, otherType []db.Category
+	for _, c := range allCats {
+		if !isValidType(txType) || c.Type == txType {
+			sameType = append(sameType, c)
+		} else {
+			otherType = append(otherType, c)
+		}
+	}
+
+	match := func(cats []db.Category) (db.Category, bool) {
+		for _, c := range cats {
+			name := strings.ToLower(c.Name)
+			withIcon := strings.ToLower(strings.TrimSpace(c.Icon + " " + c.Name))
+			if name == needle || withIcon == needle {
+				return c, true
+			}
+		}
+		for _, c := range cats {
+			if strings.HasPrefix(strings.ToLower(c.Name), needle) {
+				return c, true
+			}
+		}
+		for _, c := range cats {
+			if strings.Contains(strings.ToLower(c.Name), needle) {
+				return c, true
+			}
+		}
+		return db.Category{}, false
+	}
+
+	if cat, ok := match(sameType); ok {
+		return cat, ""
+	}
+	if cat, ok := match(otherType); ok {
+		return db.Category{}, "Selected category belongs to " + cat.Type + "s, not " + txType + "s."
+	}
+	return db.Category{}, fmt.Sprintf("Category %q not found.", rawName)
 }
 
 func parseTagIDs(values []string) []int64 {

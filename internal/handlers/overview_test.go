@@ -511,6 +511,165 @@ func TestAuthAndMultiUserIsolation(t *testing.T) {
 	}
 }
 
+func TestTransferExcludedFromOverviewStats(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := env.userCtx(t)
+
+	summaryBefore, err := env.store.GetPeriodSummary(ctx, "2026-11-01", "2026-11-30")
+	if err != nil {
+		t.Fatalf("GetPeriodSummary failed: %v", err)
+	}
+
+	transferCatID, err := env.store.CreateCategory(ctx, db.Category{
+		Name:  "Transfer",
+		Type:  db.TypeTransfer,
+		Color: "#64748b",
+		Icon:  "🔄",
+	})
+	if err != nil {
+		t.Fatalf("CreateCategory(transfer) failed: %v", err)
+	}
+
+	form := url.Values{
+		"type":        {db.TypeTransfer},
+		"amount":      {"5000.00"},
+		"category_id": {strconvFormatInt(transferCatID)},
+		"date":        {"2026-11-26"},
+		"note":        {"Move to savings"},
+		"redirect":    {"/transactions"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/transactions", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := env.do(req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /transactions (transfer) returned %d", rec.Code)
+	}
+
+	// Overview totals must be unchanged by transfers
+	summaryAfter, err := env.store.GetPeriodSummary(ctx, "2026-11-01", "2026-11-30")
+	if err != nil {
+		t.Fatalf("GetPeriodSummary after failed: %v", err)
+	}
+	if summaryAfter != summaryBefore {
+		t.Fatalf("transfer altered overview summary: before=%+v after=%+v", summaryBefore, summaryAfter)
+	}
+
+	// Transactions page should show the transfer with ⇄ marker
+	txRec := env.do(httptest.NewRequest(http.MethodGet, "/transactions", nil))
+	if !strings.Contains(txRec.Body.String(), "⇄") || !strings.Contains(txRec.Body.String(), "Move to savings") {
+		t.Fatalf("expected transfer row with ⇄ on /transactions")
+	}
+}
+
+func TestCategoryFrequencyOrderAndTypeAhead(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := env.userCtx(t)
+
+	// Create two G* expense categories and give "Groceries" more transactions than "Gifts".
+	giftsID, err := env.store.CreateCategory(ctx, db.Category{
+		Name: "Gifts", Type: db.TypeExpense, Color: "#f59e0b", Icon: "🎁",
+	})
+	if err != nil {
+		t.Fatalf("CreateCategory Gifts failed: %v", err)
+	}
+	groceriesID, err := env.store.CreateCategory(ctx, db.Category{
+		Name: "Groceries", Type: db.TypeExpense, Color: "#22c55e", Icon: "🛒",
+	})
+	if err != nil {
+		t.Fatalf("CreateCategory Groceries failed: %v", err)
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := env.store.CreateTransaction(ctx, db.Transaction{
+			Amount: 10000, Type: db.TypeExpense, CategoryID: groceriesID, Date: "2026-11-10", Note: "Shop",
+		}, nil); err != nil {
+			t.Fatalf("seed Groceries tx failed: %v", err)
+		}
+	}
+	if _, err := env.store.CreateTransaction(ctx, db.Transaction{
+		Amount: 5000, Type: db.TypeExpense, CategoryID: giftsID, Date: "2026-11-10", Note: "Gift",
+	}, nil); err != nil {
+		t.Fatalf("seed Gifts tx failed: %v", err)
+	}
+
+	// Verify /add renders Category before Amount and Groceries before Gifts in datalist.
+	addRec := env.do(httptest.NewRequest(http.MethodGet, "/add", nil))
+	if addRec.Code != http.StatusOK {
+		t.Fatalf("GET /add returned %d", addRec.Code)
+	}
+	body := addRec.Body.String()
+	catPos := strings.Index(body, `id="tx-category"`)
+	amtPos := strings.Index(body, `id="tx-amount"`)
+	if catPos < 0 || amtPos < 0 || catPos > amtPos {
+		t.Fatalf("expected Category field before Amount field on /add")
+	}
+	grocPos := strings.Index(body, `value="Groceries"`)
+	giftPos := strings.Index(body, `value="Gifts"`)
+	if grocPos < 0 || giftPos < 0 || grocPos > giftPos {
+		t.Fatalf("expected Groceries before Gifts in datalist by frequency")
+	}
+
+	// Submitting prefix "G" should resolve to the most frequent G* expense category ("Groceries").
+	form := url.Values{
+		"type":     {"expense"},
+		"category": {"G"},
+		"amount":   {"42.00"},
+		"date":     {"2026-11-26"},
+		"note":     {"Prefix test"},
+		"redirect": {"/add"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/transactions", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := env.do(req)
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "msg=Transaction+added") {
+		t.Fatalf("POST /transactions with category=G failed: status=%d loc=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	txs, err := env.store.ListTransactions(ctx, db.TransactionFilter{Query: "Prefix test"})
+	if err != nil || len(txs) != 1 {
+		t.Fatalf("expected 1 Prefix test transaction, got %d (err=%v)", len(txs), err)
+	}
+	if txs[0].CategoryID != groceriesID {
+		t.Fatalf("expected category=G to resolve to Groceries (%d), got %d (%s)", groceriesID, txs[0].CategoryID, txs[0].CategoryName)
+	}
+}
+
+func TestLoginRateLimit(t *testing.T) {
+	env := newTestEnv(t)
+
+	postLogin := func(ip, password string) *httptest.ResponseRecorder {
+		form := url.Values{
+			"email":    {"adam@example.com"},
+			"password": {password},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = ip + ":12345"
+		rec := httptest.NewRecorder()
+		env.mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 5 failed attempts return invalid credentials error.
+	for i := 0; i < 5; i++ {
+		rec := postLogin("203.0.113.10", "wrong-password")
+		if !strings.Contains(rec.Header().Get("Location"), "Invalid+email+or+password") {
+			t.Fatalf("attempt %d: expected invalid credentials error, got %q", i+1, rec.Header().Get("Location"))
+		}
+	}
+
+	// 6th attempt from same IP is rate-limited even with the right password.
+	blocked := postLogin("203.0.113.10", "secret123")
+	if !strings.Contains(blocked.Header().Get("Location"), "Too+many+failed+login+attempts") {
+		t.Fatalf("expected rate-limit error on 6th attempt, got %q", blocked.Header().Get("Location"))
+	}
+
+	// Different IP is unaffected and can sign in normally.
+	other := postLogin("203.0.113.11", "secret123")
+	if other.Header().Get("Location") != "/" {
+		t.Fatalf("expected different IP to sign in to /, got %q", other.Header().Get("Location"))
+	}
+}
+
 func strconvFormatInt(v int64) string {
 	return url.QueryEscape(func() string {
 		if v == 0 {

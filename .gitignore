@@ -9,5 +9,8 @@
 # Local agent instructions
 AGENTS.md
 
+# Local personal Spendee exports
+spendee/
+
 # OS / editor
 .DS_Store
