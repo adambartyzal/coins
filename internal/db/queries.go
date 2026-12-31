@@ -235,9 +235,11 @@ func (s *Store) ListTransactions(ctx context.Context, f TransactionFilter) ([]Tr
 	query := `
 		SELECT tr.id, tr.amount, tr.type, tr.category_id, tr.date, tr.note, tr.created_at,
 		       tr.original_amount, tr.original_currency, tr.exchange_rate,
+		       tr.asset_id, tr.asset_units, COALESCE(a.name, ''),
 		       c.name, c.color, c.icon
 		FROM transactions tr
 		JOIN categories c ON c.id = tr.category_id
+		LEFT JOIN assets a ON a.id = tr.asset_id
 	`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
@@ -258,6 +260,7 @@ func (s *Store) ListTransactions(ctx context.Context, f TransactionFilter) ([]Tr
 		if err := rows.Scan(
 			&tr.ID, &tr.Amount, &tr.Type, &tr.CategoryID, &tr.Date, &tr.Note, &createdAtRaw,
 			&tr.OriginalAmount, &tr.OriginalCurrency, &tr.ExchangeRate,
+			&tr.AssetID, &tr.AssetUnits, &tr.AssetName,
 			&tr.CategoryName, &tr.CategoryColor, &tr.CategoryIcon,
 		); err != nil {
 			return nil, fmt.Errorf("scan transaction: %w", err)
@@ -360,10 +363,10 @@ func (s *Store) CreateTransaction(ctx context.Context, t Transaction, tagIDs []i
 	}
 	res, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO transactions (user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO transactions (user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate, asset_id, asset_units)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		uid, t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
-		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate,
+		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate, t.AssetID, t.AssetUnits,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("insert transaction: %w", err)
@@ -405,13 +408,16 @@ func (s *Store) GetTransaction(ctx context.Context, id int64) (Transaction, erro
 	err := s.db.QueryRowContext(ctx, `
 		SELECT tr.id, tr.amount, tr.type, tr.category_id, tr.date, tr.note, tr.created_at,
 		       tr.original_amount, tr.original_currency, tr.exchange_rate,
+		       tr.asset_id, tr.asset_units, COALESCE(a.name, ''),
 		       c.name, c.color, c.icon
 		FROM transactions tr
 		JOIN categories c ON c.id = tr.category_id
+		LEFT JOIN assets a ON a.id = tr.asset_id
 		WHERE tr.id = ? AND tr.user_id = ?
 	`, id, uid).Scan(
 		&tr.ID, &tr.Amount, &tr.Type, &tr.CategoryID, &tr.Date, &tr.Note, &createdAtRaw,
 		&tr.OriginalAmount, &tr.OriginalCurrency, &tr.ExchangeRate,
+		&tr.AssetID, &tr.AssetUnits, &tr.AssetName,
 		&tr.CategoryName, &tr.CategoryColor, &tr.CategoryIcon,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -449,10 +455,12 @@ func (s *Store) UpdateTransaction(ctx context.Context, t Transaction, tagIDs []i
 		ctx,
 		`UPDATE transactions
 		 SET amount = ?, type = ?, category_id = ?, date = ?, note = ?,
-		     original_amount = ?, original_currency = ?, exchange_rate = ?
+		     original_amount = ?, original_currency = ?, exchange_rate = ?,
+		     asset_id = ?, asset_units = ?
 		 WHERE id = ? AND user_id = ?`,
 		t.Amount, t.Type, t.CategoryID, t.Date, strings.TrimSpace(t.Note),
-		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate, t.ID, uid,
+		t.OriginalAmount, strings.ToUpper(strings.TrimSpace(t.OriginalCurrency)), exRate,
+		t.AssetID, t.AssetUnits, t.ID, uid,
 	)
 	if err != nil {
 		return fmt.Errorf("update transaction: %w", err)

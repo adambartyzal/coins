@@ -227,6 +227,7 @@ type TransactionNewView struct {
 	TransferCategories []db.Category
 	Tags               []db.Tag
 	Currencies         []db.Currency
+	Assets             []db.Asset
 	ActiveCurrency     db.Currency
 	Today              string
 }
@@ -245,6 +246,7 @@ func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to load currencies: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	assets, _ := h.store.ListAssets(ctx)
 
 	activeCur, _ := h.displayCurrency(ctx)
 	h.render(w, r, "transaction_new.html", PageData{
@@ -256,6 +258,7 @@ func (h *Handler) HandleNewTransaction(w http.ResponseWriter, r *http.Request) {
 			TransferCategories: opts.TransferCategories,
 			Tags:               opts.Tags,
 			Currencies:         currencies,
+			Assets:             assets,
 			ActiveCurrency:     activeCur,
 			Today:              todayISO(),
 		},
@@ -298,6 +301,7 @@ type TransactionEditView struct {
 	Tags               []db.Tag
 	SelectedTags       map[int64]bool
 	Currencies         []db.Currency
+	Assets             []db.Asset
 	InputAmount        string
 	SelectedCurrency   string
 	RedirectTo         string
@@ -340,6 +344,7 @@ func (h *Handler) HandleEditTransaction(w http.ResponseWriter, r *http.Request) 
 	for _, t := range tr.Tags {
 		selected[t.ID] = true
 	}
+	assets, _ := h.store.ListAssets(ctx)
 
 	inputAmount := FormatInputMoney(tr.Amount)
 	selectedCurrency := db.BaseCurrencyCode
@@ -359,6 +364,7 @@ func (h *Handler) HandleEditTransaction(w http.ResponseWriter, r *http.Request) 
 			Tags:               opts.Tags,
 			SelectedTags:       selected,
 			Currencies:         currencies,
+			Assets:             assets,
 			InputAmount:        inputAmount,
 			SelectedCurrency:   selectedCurrency,
 			RedirectTo:         redirectTo,
@@ -462,6 +468,24 @@ func (h *Handler) parseTransactionForm(r *http.Request, defaultCurrency string, 
 		Date:         dateStr,
 		Note:         r.FormValue("note"),
 		ExchangeRate: 1.0,
+	}
+
+	if txType == db.TypeTransfer {
+		if rawID := strings.TrimSpace(r.FormValue("asset_id")); rawID != "" {
+			if id, err := strconv.ParseInt(rawID, 10, 64); err == nil && id > 0 {
+				tx.AssetID = id
+			}
+		}
+		if tx.AssetID == 0 && allowEmptyDate && strings.TrimSpace(tx.Note) != "" {
+			if matched, ok, err := h.store.MatchAssetByNote(r.Context(), tx.Note); err == nil && ok {
+				tx.AssetID = matched.ID
+			}
+		}
+		if rawUnits := strings.TrimSpace(strings.ReplaceAll(r.FormValue("asset_units"), ",", ".")); rawUnits != "" {
+			if u, err := strconv.ParseFloat(rawUnits, 64); err == nil && u > 0 {
+				tx.AssetUnits = u
+			}
+		}
 	}
 
 	var conversionNote string

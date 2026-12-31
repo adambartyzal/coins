@@ -1,0 +1,124 @@
+{{define "content"}}
+{{if .NewToken}}
+<section class="card" style="border: 2px solid var(--accent, #2563eb);">
+	<div class="card-header">
+		<div>
+			<h2 class="card-title">New API Token ({{.NewTokenName}})</h2>
+			<span class="card-subtitle">Copy this token now — for security, it will not be shown again.</span>
+		</div>
+	</div>
+	<div class="field">
+		<label for="new-api-token" class="field-label">Bearer Token</label>
+		<input id="new-api-token" type="text" readonly value="{{.NewToken}}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem;">
+	</div>
+	<div class="field" style="margin-top: 0.75rem;">
+		<label for="new-auth-header" class="field-label">Authorization Header Value</label>
+		<input id="new-auth-header" type="text" readonly value="Bearer {{.NewToken}}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem;">
+	</div>
+</section>
+{{end}}
+
+<section class="card">
+	<div class="card-header">
+		<div>
+			<h1 class="card-title">Apple Pay &amp; iOS Shortcuts</h1>
+			<span class="card-subtitle">Automatically log Apple Wallet payments via an HTTP request</span>
+		</div>
+		<a href="/settings" class="btn btn-ghost btn-sm">&lsaquo; Settings</a>
+	</div>
+
+	<form method="POST" action="/settings/shortcuts/tokens" style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:flex-end;">
+		<div class="field" style="flex:1; min-width:200px;">
+			<label for="token-name" class="field-label">Token Name</label>
+			<input id="token-name" name="name" type="text" placeholder="iPhone Apple Pay" maxlength="64">
+		</div>
+		<button type="submit" class="btn btn-primary" style="height:40px;">+ Generate Token</button>
+	</form>
+
+	{{if .Tokens}}
+	<div class="tag-list" style="margin-top: 1rem;">
+		{{range .Tokens}}
+		<div class="tag-row">
+			<div>
+				<strong>{{.Name}}</strong>
+				<span class="text-muted" style="font-size:0.85rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">{{.TokenPrefix}}</span>
+				<span class="text-muted" style="font-size:0.82rem;">· created {{.CreatedAt.Format "2006-01-02"}}{{if .LastUsedAt}} · last used {{.LastUsedAt.Format "2006-01-02 15:04"}}{{else}} · never used{{end}}</span>
+			</div>
+			<form method="POST" action="/settings/shortcuts/tokens/{{.ID}}/delete">
+				<button type="submit" class="btn btn-danger-ghost btn-icon" title="Revoke" aria-label="Revoke">
+					<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+					<span class="btn-label">Revoke</span>
+				</button>
+			</form>
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	<p class="text-muted" style="margin-top: 1rem; font-size: 0.9rem;">No API tokens yet. Generate one above to connect your iPhone.</p>
+	{{end}}
+</section>
+
+<section class="card">
+	<div class="card-header">
+		<div>
+			<h2 class="card-title">Default Import Settings</h2>
+			<span class="card-subtitle">Known merchants automatically reuse their last category; new merchants use this default</span>
+		</div>
+	</div>
+
+	<form method="POST" action="/settings/shortcuts/defaults" class="quick-form">
+		<div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));">
+			<div class="field">
+				<label for="default-category" class="field-label">Default Category</label>
+				<select id="default-category" name="default_category_id">
+					<option value="0">Auto (Other / first expense category)</option>
+					{{range .ExpenseCategories}}
+					<option value="{{.ID}}"{{if eq .ID $.Defaults.DefaultCategoryID}} selected{{end}}>{{if .Icon}}{{.Icon}} {{end}}{{.Name}}</option>
+					{{end}}
+				</select>
+			</div>
+			<div class="field">
+				<label for="default-tag" class="field-label">Default Tag (optional)</label>
+				<select id="default-tag" name="default_tag_id">
+					<option value="0">None</option>
+					{{range .Tags}}
+					<option value="{{.ID}}"{{if eq .ID $.Defaults.DefaultTagID}} selected{{end}}>#{{.Name}}</option>
+					{{end}}
+				</select>
+			</div>
+			<div class="field" style="justify-content: flex-end;">
+				<button type="submit" class="btn btn-primary">Save Defaults</button>
+			</div>
+		</div>
+	</form>
+</section>
+
+<section class="card">
+	<div class="card-header">
+		<div>
+			<h2 class="card-title">iOS Shortcuts Setup</h2>
+			<span class="card-subtitle">Create a Personal Automation triggered by Apple Wallet transactions</span>
+		</div>
+	</div>
+
+	<ol style="margin: 0; padding-left: 1.25rem; line-height: 1.65; font-size: 0.92rem;">
+		<li>Open the <strong>Shortcuts</strong> app on iPhone → <strong>Automation</strong> → <strong>+</strong> → <strong>Transaction</strong>.</li>
+		<li>Select your Apple Wallet cards and choose <strong>Run Immediately</strong> → <strong>New Blank Automation</strong>.</li>
+		<li>Add action <strong>Get Contents of URL</strong>:
+			<ul style="margin: 0.4rem 0 0.6rem; padding-left: 1.1rem;">
+				<li><strong>URL:</strong> <code>{{.EndpointURL}}</code></li>
+				<li><strong>Method:</strong> <code>POST</code></li>
+				<li><strong>Headers:</strong> <code>Authorization</code> = <code>Bearer &lt;your-token&gt;</code></li>
+				<li><strong>Request Body:</strong> <code>JSON</code> with fields:
+					<ul style="margin: 0.25rem 0; padding-left: 1.1rem;">
+						<li><code>amount</code> → <em>Shortcut Input (Amount)</em></li>
+						<li><code>merchant</code> → <em>Shortcut Input (Merchant)</em></li>
+						<li><code>card</code> → <em>Shortcut Input (Card or Pass)</em> (optional)</li>
+					</ul>
+				</li>
+			</ul>
+		</li>
+		<li><em>Optional:</em> Add <strong>Show Notification</strong> with text <code>Coins: [Contents of URL → note] · [Contents of URL → formatted_amount]</code> to confirm each logged payment.</li>
+	</ol>
+</section>
+{{end}}

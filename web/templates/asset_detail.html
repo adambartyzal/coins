@@ -1,0 +1,230 @@
+{{define "content"}}
+<section class="card">
+	<div class="card-header">
+		<div style="display:flex; align-items:center; gap:0.75rem;">
+			<span class="cat-badge" style="background: {{.Summary.Asset.Color}}20; color: {{.Summary.Asset.Color}}; width:42px; height:42px; font-size:1.35rem;">{{.Summary.Asset.Icon}}</span>
+			<div>
+				<h1 class="card-title">
+					{{.Summary.Asset.Name}}
+					{{if .Summary.Asset.Ticker}}<span class="freq-badge">{{.Summary.Asset.Ticker}}</span>{{end}}
+				</h1>
+				<span class="card-subtitle">
+					{{.Summary.KindLabel}} · {{.Summary.Asset.Currency}}
+					{{if .Summary.SpotPriceLabel}} · Spot: <strong>{{.Summary.SpotPriceLabel}}</strong>{{end}}
+					· Updated: {{.Summary.LastUpdatedLabel}}
+				</span>
+			</div>
+		</div>
+		<div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+			{{if and (ne .Summary.Asset.Kind "manual") (ne .Summary.Asset.Kind "cash")}}
+			<form method="POST" action="/assets/{{.Summary.Asset.ID}}/refresh">
+				<button type="submit" class="btn btn-ghost btn-sm">↻ Refresh Price</button>
+			</form>
+			{{end}}
+			<a href="/assets" class="btn btn-ghost btn-sm">&lsaquo; Assets</a>
+		</div>
+	</div>
+
+	<div class="summary-grid">
+		<div class="summary-card">
+			<span class="summary-label">Current Value</span>
+			<span class="summary-value">{{formatMoney .Summary.ValueCents}}</span>
+			{{if and (ne .Summary.Asset.Kind "manual") (ne .Summary.Asset.Kind "cash")}}
+			<span class="text-muted" style="font-size:0.82rem;">{{.Summary.UnitsLabel}} units</span>
+			{{end}}
+		</div>
+		<div class="summary-card">
+			<span class="summary-label">Total Invested</span>
+			<span class="summary-value">{{formatMoney .Summary.InvestedCents}}</span>
+			<span class="text-muted" style="font-size:0.82rem;">{{.Summary.LinkedTxCount}} linked transfer(s)</span>
+		</div>
+		<div class="summary-card">
+			<span class="summary-label">Gain / Loss</span>
+			<span class="summary-value {{if .Summary.IsPositive}}text-income{{else}}text-expense{{end}}">
+				{{formatSignedMoney .Summary.GainCents}}
+				{{if .Summary.HasGain}}
+				<span class="asset-pct-badge {{if .Summary.IsPositive}}is-up{{else}}is-down{{end}}">{{if .Summary.IsPositive}}+{{end}}{{formatPct .Summary.GainPct}}</span>
+				{{end}}
+			</span>
+		</div>
+	</div>
+</section>
+
+<section class="card">
+	<div class="card-header">
+		<div>
+			<h2 class="card-title">{{if eq .Summary.Asset.Kind "cash"}}Cash Balance History (CZK){{else if eq .Summary.Asset.Kind "manual"}}Value vs. Invested (CZK){{else}}Price History ({{.Summary.Asset.Currency}}){{end}}</h2>
+			{{if .Chart.ChangePctLabel}}
+			<span class="card-subtitle">
+				Period change:
+				<strong class="{{if .Chart.IsPositive}}text-income{{else}}text-expense{{end}}">{{.Chart.ChangePctLabel}}</strong>
+			</span>
+			{{end}}
+		</div>
+		<div class="range-pills">
+			<a href="/assets/{{.Summary.Asset.ID}}?range=1m" class="range-pill{{if eq .Range "1m"}} active{{end}}">1M</a>
+			<a href="/assets/{{.Summary.Asset.ID}}?range=6m" class="range-pill{{if eq .Range "6m"}} active{{end}}">6M</a>
+			<a href="/assets/{{.Summary.Asset.ID}}?range=1y" class="range-pill{{if eq .Range "1y"}} active{{end}}">1Y</a>
+			<a href="/assets/{{.Summary.Asset.ID}}?range=all" class="range-pill{{if eq .Range "all"}} active{{end}}">All</a>
+		</div>
+	</div>
+
+	{{if .Chart.HasData}}
+	<div class="svg-chart-wrap">
+		<svg viewBox="0 0 720 220" class="svg-line-chart" role="img" aria-label="Asset history chart">
+			<defs>
+				<linearGradient id="assetAreaGrad" x1="0" y1="0" x2="0" y2="1">
+					<stop offset="0%" stop-color="{{.Summary.Asset.Color}}" stop-opacity="0.22"/>
+					<stop offset="100%" stop-color="{{.Summary.Asset.Color}}" stop-opacity="0.01"/>
+				</linearGradient>
+			</defs>
+			{{range .Chart.GridLines}}
+			<line x1="62" y1="{{printf "%.1f" .Y}}" x2="706" y2="{{printf "%.1f" .Y}}" class="svg-grid-line"/>
+			<text x="56" y="{{printf "%.1f" .Y}}" text-anchor="end" dominant-baseline="middle" class="svg-axis-label">{{.Label}}</text>
+			{{end}}
+			<path d="{{.Chart.AreaPath}}" fill="url(#assetAreaGrad)"/>
+			{{if .Chart.HasInvested}}
+			<path d="{{.Chart.InvestedPath}}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4"/>
+			{{end}}
+			<path d="{{.Chart.ValuePath}}" fill="none" stroke="{{.Summary.Asset.Color}}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+			{{range .Chart.Points}}
+			<circle cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="4" class="svg-chart-dot">
+				<title>{{.Tooltip}}</title>
+			</circle>
+			{{end}}
+			<text x="62" y="212" text-anchor="start" class="svg-axis-label">{{.Chart.StartLabel}}</text>
+			<text x="384" y="212" text-anchor="middle" class="svg-axis-label">{{.Chart.MidLabel}}</text>
+			<text x="706" y="212" text-anchor="end" class="svg-axis-label">{{.Chart.EndLabel}}</text>
+		</svg>
+	</div>
+	{{else}}
+	<p class="text-muted" style="font-size:0.9rem;">
+		{{if eq .Summary.Asset.Kind "manual"}}Record at least two balance snapshots below to render the history chart.{{else}}Click <strong>Refresh Price</strong> to download daily price history from Yahoo Finance.{{end}}
+	</p>
+	{{end}}
+</section>
+
+{{if or (eq .Summary.Asset.Kind "manual") (eq .Summary.Asset.Kind "cash")}}
+<section class="card">
+	<div class="card-header">
+		<div>
+			<h2 class="card-title">{{if eq .Summary.Asset.Kind "cash"}}Reconcile Current Balance{{else}}Update Current Balance{{end}}</h2>
+			<span class="card-subtitle">{{if eq .Summary.Asset.Kind "cash"}}Sets your exact bank balance as of this date; later transactions update it automatically{{else}}Saves a new snapshot for the chart without affecting your cashflow{{end}}</span>
+		</div>
+	</div>
+	<form method="POST" action="/assets/{{.Summary.Asset.ID}}/value" style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:flex-end;">
+		<div class="field" style="flex:1; min-width:180px;">
+			<label for="val-amount" class="field-label">Current Balance (Kč)</label>
+			<input id="val-amount" name="value" type="number" inputmode="decimal" step="0.01" min="0" value="{{formatRawInputMoney .Summary.ValueCents}}" required>
+		</div>
+		<div class="field" style="min-width:160px;">
+			<label for="val-date" class="field-label">As of Date</label>
+			<input id="val-date" name="date" type="date" value="{{.Today}}" required>
+		</div>
+		<button type="submit" class="btn btn-primary" style="height:40px;">Save Balance</button>
+	</form>
+</section>
+{{end}}
+
+<section class="card">
+	<div class="card-header">
+		<div>
+			<h2 class="card-title">Linked Transfers ({{len .Transactions}})</h2>
+			<span class="card-subtitle">Transfer Out adds to invested · Transfer In subtracts</span>
+		</div>
+		<form method="POST" action="/assets/{{.Summary.Asset.ID}}/autolink">
+			<button type="submit" class="btn btn-ghost btn-sm">⚡ Auto-link by Note</button>
+		</form>
+	</div>
+
+	{{if .Transactions}}
+	<div class="tx-group">
+		{{range .Transactions}}
+		<a href="/transactions/{{.ID}}/edit?redirect=/assets/{{$.Summary.Asset.ID}}" class="tx-row tx-row-link">
+			<div class="tx-left">
+				<span class="cat-badge" style="background: {{.CategoryColor}}20; color: {{.CategoryColor}};">{{.CategoryIcon}}</span>
+				<div class="tx-info">
+					<div class="tx-title">{{.CategoryName}}{{if .Note}} · {{.Note}}{{end}}</div>
+					<div class="tx-note">{{.Date}}{{if gt .AssetUnits 0.0}} · {{printf "%.4g" .AssetUnits}} units{{end}}</div>
+				</div>
+			</div>
+			<div class="tx-right">
+				<span class="tx-amount tx-amount-transfer">{{formatMoney .Amount}}</span>
+				<span class="tx-chevron" aria-hidden="true">&rsaquo;</span>
+			</div>
+		</a>
+		{{end}}
+	</div>
+	{{else}}
+	<p class="text-muted" style="font-size:0.9rem;">No transfers linked yet. Click <strong>Auto-link by Note</strong> above, or pick this asset when adding/editing a Transfer.</p>
+	{{end}}
+</section>
+
+<section class="card">
+	<details>
+		<summary class="card-header" style="cursor:pointer; margin-bottom:0;">
+			<div>
+				<h2 class="card-title">Edit Asset Settings</h2>
+				<span class="card-subtitle">Adjust ticker, initial units/invested, note keywords, or delete</span>
+			</div>
+		</summary>
+
+		<form method="POST" action="/assets/{{.Summary.Asset.ID}}/update" class="quick-form" style="margin-top: 1rem;">
+			<div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));">
+				<div class="field">
+					<label for="edit-name" class="field-label">Name</label>
+					<input id="edit-name" name="name" type="text" value="{{.Summary.Asset.Name}}" required>
+				</div>
+				<div class="field">
+					<label for="edit-kind" class="field-label">Type</label>
+					<select id="edit-kind" name="kind">
+						<option value="etf"{{if eq .Summary.Asset.Kind "etf"}} selected{{end}}>ETF / Stock</option>
+						<option value="crypto"{{if eq .Summary.Asset.Kind "crypto"}} selected{{end}}>Crypto</option>
+						<option value="manual"{{if eq .Summary.Asset.Kind "manual"}} selected{{end}}>Savings / Fund (Manual)</option>
+						<option value="cash"{{if eq .Summary.Asset.Kind "cash"}} selected{{end}}>Bank / Cash (Auto-tracked)</option>
+					</select>
+				</div>
+				<div class="field">
+					<label for="edit-ticker" class="field-label">Ticker</label>
+					<input id="edit-ticker" name="ticker" type="text" value="{{.Summary.Asset.Ticker}}">
+				</div>
+				<div class="field">
+					<label for="edit-currency" class="field-label">Currency</label>
+					<input id="edit-currency" name="currency" type="text" value="{{.Summary.Asset.Currency}}" maxlength="8">
+				</div>
+				<div class="field">
+					<label for="edit-icon" class="field-label">Icon</label>
+					<input id="edit-icon" name="icon" type="text" value="{{.Summary.Asset.Icon}}" maxlength="4">
+				</div>
+				<div class="field">
+					<label for="edit-color" class="field-label">Color</label>
+					<input id="edit-color" name="color" type="color" value="{{.Summary.Asset.Color}}" style="height:40px; padding:4px;">
+				</div>
+				<div class="field">
+					<label for="edit-init-units" class="field-label">Initial Units</label>
+					<input id="edit-init-units" name="initial_units" type="number" inputmode="decimal" step="any" min="0" value="{{.Summary.Asset.InitialUnits}}">
+				</div>
+				<div class="field">
+					<label for="edit-init-inv" class="field-label">Initial Invested (Kč)</label>
+					<input id="edit-init-inv" name="initial_invested" type="number" inputmode="decimal" step="0.01" min="0" value="{{formatRawInputMoney .Summary.Asset.InitialInvested}}">
+				</div>
+				<div class="field">
+					<label for="edit-init-date" class="field-label">Starting Date</label>
+					<input id="edit-init-date" name="initial_date" type="date" value="{{.Summary.Asset.InitialDate}}">
+				</div>
+				<div class="field" style="grid-column: span 2;">
+					<label for="edit-keywords" class="field-label">Transfer Note Keywords (comma-separated)</label>
+					<input id="edit-keywords" name="match_keywords" type="text" value="{{.Summary.Asset.MatchKeywords}}">
+				</div>
+			</div>
+			<div style="margin-top: 1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+				<button type="submit" class="btn btn-primary">Save Changes</button>
+			</div>
+		</form>
+
+		<form method="POST" action="/assets/{{.Summary.Asset.ID}}/delete" style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border, #e5e7eb);">
+			<button type="submit" class="btn btn-danger-ghost">Delete Asset</button>
+		</form>
+	</details>
+</section>
+{{end}}

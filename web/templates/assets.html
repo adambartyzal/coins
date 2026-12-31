@@ -1,0 +1,253 @@
+{{define "content"}}
+<section class="card">
+	<div class="card-header">
+		<div>
+			<h1 class="card-title">Assets &amp; Portfolio</h1>
+			<span class="card-subtitle">Track ETFs, crypto, and savings accounts linked to your transfers</span>
+		</div>
+		<div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+			<form method="POST" action="/assets/refresh">
+				<button type="submit" class="btn btn-ghost btn-sm">↻ Refresh Prices</button>
+			</form>
+		</div>
+	</div>
+
+	<div class="summary-grid">
+		<div class="summary-card">
+			<span class="summary-label">Total Portfolio Value</span>
+			<span class="summary-value">{{formatMoney .TotalValueCents}}</span>
+		</div>
+		<div class="summary-card">
+			<span class="summary-label">Total Invested</span>
+			<span class="summary-value">{{formatMoney .TotalInvested}}</span>
+		</div>
+		<div class="summary-card">
+			<span class="summary-label">Unrealized Gain / Loss</span>
+			<span class="summary-value {{if .IsTotalPositive}}text-income{{else}}text-expense{{end}}">
+				{{formatSignedMoney .TotalGainCents}}
+				{{if .HasTotalGain}}
+				<span class="asset-pct-badge {{if .IsTotalPositive}}is-up{{else}}is-down{{end}}">{{if .IsTotalPositive}}+{{end}}{{formatPct .TotalGainPct}}</span>
+				{{end}}
+			</span>
+		</div>
+	</div>
+</section>
+
+{{if .Assets}}
+<div class="charts-grid">
+	<section class="card">
+		<div class="card-header">
+			<div>
+				<h2 class="card-title">Portfolio Value vs. Invested</h2>
+				<span class="card-subtitle">Solid line: value · Dashed line: invested</span>
+			</div>
+			<div class="range-pills">
+				<a href="/assets?range=1m" class="range-pill{{if eq .Range "1m"}} active{{end}}">1M</a>
+				<a href="/assets?range=6m" class="range-pill{{if eq .Range "6m"}} active{{end}}">6M</a>
+				<a href="/assets?range=1y" class="range-pill{{if eq .Range "1y"}} active{{end}}">1Y</a>
+				<a href="/assets?range=all" class="range-pill{{if eq .Range "all"}} active{{end}}">All</a>
+			</div>
+		</div>
+
+		{{if .PortfolioChart.HasData}}
+		<div class="svg-chart-wrap">
+			<svg viewBox="0 0 720 220" class="svg-line-chart" role="img" aria-label="Portfolio value over time">
+				<defs>
+					<linearGradient id="portfolioAreaGrad" x1="0" y1="0" x2="0" y2="1">
+						<stop offset="0%" stop-color="#2563eb" stop-opacity="0.22"/>
+						<stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/>
+					</linearGradient>
+				</defs>
+				{{range .PortfolioChart.GridLines}}
+				<line x1="62" y1="{{printf "%.1f" .Y}}" x2="706" y2="{{printf "%.1f" .Y}}" class="svg-grid-line"/>
+				<text x="56" y="{{printf "%.1f" .Y}}" text-anchor="end" dominant-baseline="middle" class="svg-axis-label">{{.Label}}</text>
+				{{end}}
+				<path d="{{.PortfolioChart.AreaPath}}" fill="url(#portfolioAreaGrad)"/>
+				{{if .PortfolioChart.HasInvested}}
+				<path d="{{.PortfolioChart.InvestedPath}}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4"/>
+				{{end}}
+				<path d="{{.PortfolioChart.ValuePath}}" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+				{{range .PortfolioChart.Points}}
+				<circle cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="4" class="svg-chart-dot">
+					<title>{{.Tooltip}}</title>
+				</circle>
+				{{end}}
+				<text x="62" y="212" text-anchor="start" class="svg-axis-label">{{.PortfolioChart.StartLabel}}</text>
+				<text x="384" y="212" text-anchor="middle" class="svg-axis-label">{{.PortfolioChart.MidLabel}}</text>
+				<text x="706" y="212" text-anchor="end" class="svg-axis-label">{{.PortfolioChart.EndLabel}}</text>
+			</svg>
+		</div>
+		{{else}}
+		<p class="text-muted" style="font-size:0.9rem;">Add price history (click Refresh Prices) or record balance snapshots to display the portfolio chart.</p>
+		{{end}}
+	</section>
+
+	<section class="card">
+		<div class="card-header">
+			<div>
+				<h2 class="card-title">Allocation</h2>
+				<span class="card-subtitle">Current portfolio mix</span>
+			</div>
+		</div>
+
+		{{if .Allocation}}
+		<div class="donut-layout">
+			<div class="donut-chart" style="background: {{css .DonutGradient}};">
+				<div class="donut-hole">
+					<span class="donut-hole-label">Total</span>
+					<span class="donut-hole-value">{{formatMoney .TotalValueCents}}</span>
+				</div>
+			</div>
+			<div class="donut-legend">
+				{{range .Allocation}}
+				<div class="legend-item">
+					<span class="legend-swatch" style="background: {{.Color}};"></span>
+					<span class="legend-name">{{if .Icon}}{{.Icon}} {{end}}{{.Name}}</span>
+					<span class="legend-val">{{formatMoney .Total}}</span>
+					<span class="legend-pct">{{formatPct .Percentage}}</span>
+				</div>
+				{{end}}
+			</div>
+		</div>
+		{{if .GroupTotals}}
+		<div class="asset-group-bar">
+			{{range .GroupTotals}}
+			<span class="asset-group-pill">
+				<span class="legend-swatch" style="background: {{.Color}};"></span>
+				{{.Name}}: <strong>{{formatPct .Percentage}}</strong>
+			</span>
+			{{end}}
+		</div>
+		{{end}}
+		{{else}}
+		<p class="text-muted" style="font-size:0.9rem;">No valued assets yet.</p>
+		{{end}}
+	</section>
+</div>
+
+<section class="card">
+	<div class="card-header">
+		<h2 class="card-title">Your Assets ({{len .Assets}})</h2>
+		<span class="card-subtitle">Click an asset for its price chart, linked transfers, and balance updates</span>
+	</div>
+
+	<div class="tx-group">
+		{{range .Assets}}
+		<a href="/assets/{{.Asset.ID}}" class="tx-row tx-row-link asset-row">
+			<div class="tx-left">
+				<span class="cat-badge" style="background: {{.Asset.Color}}20; color: {{.Asset.Color}};">{{.Asset.Icon}}</span>
+				<div class="tx-info">
+					<div class="tx-title">
+						{{.Asset.Name}}
+						{{if .Asset.Ticker}}<span class="freq-badge">{{.Asset.Ticker}}</span>{{else}}<span class="freq-badge">{{.KindLabel}}</span>{{end}}
+					</div>
+					<div class="tx-note">
+						{{if eq .Asset.Kind "cash"}}
+							Auto-tracked from transactions · baseline {{.LastUpdatedLabel}}
+						{{else if ne .Asset.Kind "manual"}}
+							{{.UnitsLabel}} units{{if .SpotPriceLabel}} · {{.SpotPriceLabel}}{{end}} · Invested {{formatMoney .InvestedCents}}
+						{{else}}
+							Manual balance · updated {{.LastUpdatedLabel}} · Invested {{formatMoney .InvestedCents}}
+						{{end}}
+					</div>
+				</div>
+			</div>
+			<div class="asset-row-right">
+				{{if .SparklinePoints}}
+				<svg viewBox="0 0 100 30" class="asset-sparkline" aria-hidden="true">
+					<polyline points="{{.SparklinePoints}}" fill="none" stroke="{{.SparklineColor}}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+				</svg>
+				{{end}}
+				<div class="asset-row-amounts">
+					<div class="tx-amount">{{formatMoney .ValueCents}}</div>
+					{{if .HasGain}}
+					<div class="asset-gain-sub {{if .IsPositive}}text-income{{else}}text-expense{{end}}">
+						{{formatSignedMoney .GainCents}} ({{if .IsPositive}}+{{end}}{{formatPct .GainPct}})
+					</div>
+					{{end}}
+				</div>
+				<span class="tx-chevron" aria-hidden="true">&rsaquo;</span>
+			</div>
+		</a>
+		{{end}}
+	</div>
+</section>
+{{end}}
+
+<section class="card">
+	<details{{if not .Assets}} open{{end}}>
+		<summary class="card-header" style="cursor:pointer; margin-bottom:0;">
+			<div>
+				<h2 class="card-title">+ Add Asset</h2>
+				<span class="card-subtitle">ETF (e.g. PRAE.DE, CSPX.L), Crypto (BTC, ETH, USDC), or Manual (ČSOB, Penzijní, Stavební)</span>
+			</div>
+		</summary>
+
+		<form method="POST" action="/assets" class="quick-form" style="margin-top: 1rem;">
+			<div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));">
+				<div class="field">
+					<label for="asset-name" class="field-label">Name</label>
+					<input id="asset-name" name="name" type="text" placeholder="CSPX.L / Penzijní" required>
+				</div>
+				<div class="field">
+					<label for="asset-kind" class="field-label">Type</label>
+					<select id="asset-kind" name="kind">
+						<option value="etf">ETF / Stock (Yahoo Finance)</option>
+						<option value="crypto">Crypto (Yahoo Finance)</option>
+						<option value="manual">Savings / Fund (Manual CZK)</option>
+						<option value="cash">Bank / Cash (Auto-tracked CZK)</option>
+					</select>
+				</div>
+				<div class="field">
+					<label for="asset-ticker" class="field-label">Ticker (ETF / Crypto)</label>
+					<input id="asset-ticker" name="ticker" type="text" placeholder="PRAE.DE, CSPX.L, BTC">
+				</div>
+				<div class="field">
+					<label for="asset-currency" class="field-label">Asset Currency</label>
+					<select id="asset-currency" name="currency">
+						<option value="CZK">CZK</option>
+						<option value="EUR">EUR</option>
+						<option value="USD">USD</option>
+						{{range .Currencies}}
+						{{if and (ne .Code "CZK") (ne .Code "EUR") (ne .Code "USD")}}
+						<option value="{{.Code}}">{{.Code}}</option>
+						{{end}}
+						{{end}}
+					</select>
+				</div>
+				<div class="field">
+					<label for="asset-icon" class="field-label">Icon</label>
+					<input id="asset-icon" name="icon" type="text" placeholder="📈" maxlength="4">
+				</div>
+				<div class="field">
+					<label for="asset-color" class="field-label">Color</label>
+					<input id="asset-color" name="color" type="color" value="#2563eb" style="height:40px; padding:4px;">
+				</div>
+				<div class="field">
+					<label for="asset-init-units" class="field-label">Initial Units (ETF/Crypto)</label>
+					<input id="asset-init-units" name="initial_units" type="number" inputmode="decimal" step="any" min="0" placeholder="0">
+				</div>
+				<div class="field">
+					<label for="asset-manual-val" class="field-label">Current Balance Kč (Manual)</label>
+					<input id="asset-manual-val" name="manual_value" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+				</div>
+				<div class="field">
+					<label for="asset-init-inv" class="field-label">Initial Invested (Kč)</label>
+					<input id="asset-init-inv" name="initial_invested" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+				</div>
+				<div class="field">
+					<label for="asset-init-date" class="field-label">Starting Date (optional)</label>
+					<input id="asset-init-date" name="initial_date" type="date" value="">
+				</div>
+				<div class="field" style="grid-column: span 2;">
+					<label for="asset-keywords" class="field-label">Transfer Note Keywords (comma-separated)</label>
+					<input id="asset-keywords" name="match_keywords" type="text" placeholder="e.g. ČSOB penzijní, penzijko">
+				</div>
+			</div>
+			<div style="margin-top: 1rem; display:flex; justify-content:flex-end;">
+				<button type="submit" class="btn btn-primary">+ Add Asset</button>
+			</div>
+		</form>
+	</details>
+</section>
+{{end}}

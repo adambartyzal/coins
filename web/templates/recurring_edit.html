@@ -71,6 +71,17 @@
 				<label for="erec-note" class="field-label">Note</label>
 				<input type="text" id="erec-note" name="note" value="{{.Rule.Note}}" placeholder="Rent, salary, Spotify, internet...">
 			</div>
+			{{if .Assets}}
+			<div class="field">
+				<label for="erec-asset" class="field-label">Asset (Transfers, optional)</label>
+				<select id="erec-asset" name="asset_id">
+					<option value="0">None</option>
+					{{range .Assets}}
+					<option value="{{.ID}}"{{if eq .ID $.Rule.AssetID}} selected{{end}}>{{.Icon}} {{.Name}}{{if .Ticker}} ({{.Ticker}}){{end}}</option>
+					{{end}}
+				</select>
+			</div>
+			{{end}}
 		</div>
 
 		<div class="quick-form-footer">

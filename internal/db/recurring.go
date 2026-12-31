@@ -14,7 +14,7 @@ func (s *Store) ListRecurringRules(ctx context.Context) ([]RecurringRule, error)
 	uid := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT r.id, r.amount, r.type, r.category_id, r.frequency, r.next_date, r.end_date,
-		       r.note, r.active, r.created_at, c.name, c.color, c.icon
+		       r.note, r.active, r.asset_id, r.created_at, c.name, c.color, c.icon
 		FROM recurring_rules r
 		JOIN categories c ON c.id = r.category_id
 		WHERE r.user_id = ?
@@ -33,7 +33,7 @@ func (s *Store) ListRecurringRules(ctx context.Context) ([]RecurringRule, error)
 		var createdAtRaw string
 		if err := rows.Scan(
 			&r.ID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate,
-			&r.Note, &activeInt, &createdAtRaw, &r.CategoryName, &r.CategoryColor, &r.CategoryIcon,
+			&r.Note, &activeInt, &r.AssetID, &createdAtRaw, &r.CategoryName, &r.CategoryColor, &r.CategoryIcon,
 		); err != nil {
 			return nil, fmt.Errorf("scan recurring rule: %w", err)
 		}
@@ -113,9 +113,9 @@ func (s *Store) CreateRecurringRule(ctx context.Context, r RecurringRule, tagIDs
 
 	res, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO recurring_rules (user_id, amount, type, category_id, frequency, next_date, end_date, note, active)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		uid, r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt,
+		`INSERT INTO recurring_rules (user_id, amount, type, category_id, frequency, next_date, end_date, note, active, asset_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		uid, r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt, r.AssetID,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("insert recurring rule: %w", err)
@@ -157,13 +157,13 @@ func (s *Store) GetRecurringRule(ctx context.Context, id int64) (RecurringRule, 
 	var createdAtRaw string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT r.id, r.amount, r.type, r.category_id, r.frequency, r.next_date, r.end_date,
-		       r.note, r.active, r.created_at, c.name, c.color, c.icon
+		       r.note, r.active, r.asset_id, r.created_at, c.name, c.color, c.icon
 		FROM recurring_rules r
 		JOIN categories c ON c.id = r.category_id
 		WHERE r.id = ? AND r.user_id = ?
 	`, id, uid).Scan(
 		&r.ID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate,
-		&r.Note, &activeInt, &createdAtRaw, &r.CategoryName, &r.CategoryColor, &r.CategoryIcon,
+		&r.Note, &activeInt, &r.AssetID, &createdAtRaw, &r.CategoryName, &r.CategoryColor, &r.CategoryIcon,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "no rows") {
@@ -201,9 +201,9 @@ func (s *Store) UpdateRecurringRule(ctx context.Context, r RecurringRule, tagIDs
 	res, err := tx.ExecContext(
 		ctx,
 		`UPDATE recurring_rules
-		 SET amount = ?, type = ?, category_id = ?, frequency = ?, next_date = ?, end_date = ?, note = ?, active = ?
+		 SET amount = ?, type = ?, category_id = ?, frequency = ?, next_date = ?, end_date = ?, note = ?, active = ?, asset_id = ?
 		 WHERE id = ? AND user_id = ?`,
-		r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt, r.ID, uid,
+		r.Amount, r.Type, r.CategoryID, r.Frequency, r.NextDate, strings.TrimSpace(r.EndDate), strings.TrimSpace(r.Note), activeInt, r.AssetID, r.ID, uid,
 	)
 	if err != nil {
 		return fmt.Errorf("update recurring rule: %w", err)
@@ -295,7 +295,7 @@ func (s *Store) ProcessDueRecurring(ctx context.Context, today string) (int, err
 	}()
 
 	query := `
-		SELECT id, user_id, amount, type, category_id, frequency, next_date, end_date, note
+		SELECT id, user_id, amount, type, category_id, frequency, next_date, end_date, note, asset_id
 		FROM recurring_rules
 		WHERE active = 1 AND next_date <= ?
 	`
@@ -318,7 +318,7 @@ func (s *Store) ProcessDueRecurring(ctx context.Context, today string) (int, err
 	var due []dueRule
 	for rows.Next() {
 		var r dueRule
-		if err := rows.Scan(&r.ID, &r.userID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate, &r.Note); err != nil {
+		if err := rows.Scan(&r.ID, &r.userID, &r.Amount, &r.Type, &r.CategoryID, &r.Frequency, &r.NextDate, &r.EndDate, &r.Note, &r.AssetID); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("scan due recurring rule: %w", err)
 		}
@@ -362,8 +362,8 @@ func (s *Store) ProcessDueRecurring(ctx context.Context, today string) (int, err
 
 			res, err := tx.ExecContext(
 				ctx,
-				`INSERT INTO transactions (user_id, amount, type, category_id, date, note) VALUES (?, ?, ?, ?, ?, ?)`,
-				r.userID, r.Amount, r.Type, r.CategoryID, nextDate, r.Note,
+				`INSERT INTO transactions (user_id, amount, type, category_id, date, note, asset_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				r.userID, r.Amount, r.Type, r.CategoryID, nextDate, r.Note, r.AssetID,
 			)
 			if err != nil {
 				return 0, fmt.Errorf("insert recurring transaction: %w", err)

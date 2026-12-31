@@ -18,6 +18,7 @@ type RecurringView struct {
 	IncomeCategories   []db.Category
 	TransferCategories []db.Category
 	Tags               []db.Tag
+	Assets             []db.Asset
 	Today              string
 }
 
@@ -37,6 +38,7 @@ func (h *Handler) HandleRecurring(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to load form options: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	assets, _ := h.store.ListAssets(ctx)
 
 	h.render(w, r, "recurring.html", PageData{
 		Title:     "Recurring",
@@ -47,6 +49,7 @@ func (h *Handler) HandleRecurring(w http.ResponseWriter, r *http.Request) {
 			IncomeCategories:   opts.IncomeCategories,
 			TransferCategories: opts.TransferCategories,
 			Tags:               opts.Tags,
+			Assets:             assets,
 			Today:              todayISO(),
 		},
 	})
@@ -86,6 +89,7 @@ type RecurringEditView struct {
 	IncomeCategories   []db.Category
 	TransferCategories []db.Category
 	Tags               []db.Tag
+	Assets             []db.Asset
 	SelectedTags       map[int64]bool
 }
 
@@ -119,6 +123,7 @@ func (h *Handler) HandleEditRecurring(w http.ResponseWriter, r *http.Request) {
 	for _, t := range rule.Tags {
 		selected[t.ID] = true
 	}
+	assets, _ := h.store.ListAssets(ctx)
 
 	h.render(w, r, "recurring_edit.html", PageData{
 		Title:     "Edit Recurring Rule",
@@ -129,6 +134,7 @@ func (h *Handler) HandleEditRecurring(w http.ResponseWriter, r *http.Request) {
 			IncomeCategories:   opts.IncomeCategories,
 			TransferCategories: opts.TransferCategories,
 			Tags:               opts.Tags,
+			Assets:             assets,
 			SelectedTags:       selected,
 		},
 	})
@@ -228,6 +234,20 @@ func (h *Handler) parseRecurringForm(r *http.Request, allowEmptyNextDate bool) (
 		}
 	}
 
+	var assetID int64
+	if txType == db.TypeTransfer {
+		if rawID := strings.TrimSpace(r.FormValue("asset_id")); rawID != "" {
+			if id, err := strconv.ParseInt(rawID, 10, 64); err == nil && id > 0 {
+				assetID = id
+			}
+		}
+		if assetID == 0 && allowEmptyNextDate && strings.TrimSpace(r.FormValue("note")) != "" {
+			if matched, ok, err := h.store.MatchAssetByNote(r.Context(), r.FormValue("note")); err == nil && ok {
+				assetID = matched.ID
+			}
+		}
+	}
+
 	return db.RecurringRule{
 		Amount:     h.toBaseCents(r.Context(), amountCents, nextDate),
 		Type:       txType,
@@ -236,5 +256,6 @@ func (h *Handler) parseRecurringForm(r *http.Request, allowEmptyNextDate bool) (
 		NextDate:   nextDate,
 		EndDate:    endDate,
 		Note:       r.FormValue("note"),
+		AssetID:    assetID,
 	}, parseTagIDs(r.Form["tag_ids"]), ""
 }

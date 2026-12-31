@@ -58,6 +58,21 @@
 				<label for="edit-note" class="field-label">Note</label>
 				<input type="text" id="edit-note" name="note" value="{{.Transaction.Note}}" placeholder="Coffee, groceries, salary...">
 			</div>
+			{{if .Assets}}
+			<div class="field">
+				<label for="edit-asset" class="field-label">Asset (Transfers, optional)</label>
+				<select id="edit-asset" name="asset_id">
+					<option value="0">None</option>
+					{{range .Assets}}
+					<option value="{{.ID}}"{{if eq .ID $.Transaction.AssetID}} selected{{end}}>{{.Icon}} {{.Name}}{{if .Ticker}} ({{.Ticker}}){{end}}</option>
+					{{end}}
+				</select>
+			</div>
+			<div class="field">
+				<label for="edit-asset-units" class="field-label">Asset Units (optional)</label>
+				<input type="number" inputmode="decimal" id="edit-asset-units" name="asset_units" step="any" min="0" value="{{if gt .Transaction.AssetUnits 0.0}}{{.Transaction.AssetUnits}}{{end}}" placeholder="Auto from price">
+			</div>
+			{{end}}
 		</div>
 
 		<div class="quick-form-footer">

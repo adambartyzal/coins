@@ -23,6 +23,22 @@ type User struct {
 	CreatedAt time.Time
 }
 
+// APIToken represents a revocable bearer token for external integrations (e.g. iOS Shortcuts).
+type APIToken struct {
+	ID          int64
+	UserID      int64
+	Name        string
+	TokenPrefix string
+	LastUsedAt  *time.Time
+	CreatedAt   time.Time
+}
+
+// ShortcutSettings holds per-user defaults for Apple Pay / iOS Shortcut imports.
+type ShortcutSettings struct {
+	DefaultCategoryID int64
+	DefaultTagID      int64
+}
+
 const (
 	BaseCurrencyCode = "CZK"
 
@@ -46,7 +62,39 @@ const (
 	FreqWeekly  = "weekly"
 	FreqMonthly = "monthly"
 	FreqYearly  = "yearly"
+
+	AssetKindETF    = "etf"
+	AssetKindCrypto = "crypto"
+	AssetKindManual = "manual"
+	AssetKindCash   = "cash"
 )
+
+// Asset represents an investment or savings account tracked in the portfolio.
+type Asset struct {
+	ID              int64
+	UserID          int64
+	Name            string
+	Kind            string  // "etf", "crypto", "manual"
+	Ticker          string  // Yahoo Finance ticker e.g. "PRAE.DE", "BTC-USD"
+	Currency        string  // e.g. "EUR", "USD", "CZK"
+	Color           string  // hex color for charts
+	Icon            string  // emoji
+	MatchKeywords   string  // comma-separated note keywords for auto-matching transfers
+	InitialUnits    float64 // starting unit count (for etf/crypto)
+	InitialInvested int64   // starting invested amount in base currency cents (CZK)
+	InitialDate     string  // optional YYYY-MM-DD starting date
+	ManualValue     int64   // current value in base currency cents (for manual assets)
+	LastPrice       float64 // cached price per unit in Asset.Currency
+	LastPriceAt     *time.Time
+	CreatedAt       time.Time
+}
+
+// AssetPricePoint represents a single historical price (or manual value) on a YYYY-MM-DD date.
+type AssetPricePoint struct {
+	AssetID int64
+	Date    string
+	Price   float64
+}
 
 // RecurringRule represents a scheduled recurring income or expense template.
 type RecurringRule struct {
@@ -59,6 +107,7 @@ type RecurringRule struct {
 	EndDate    string // optional YYYY-MM-DD, empty means no end
 	Note       string
 	Active     bool
+	AssetID    int64
 	CreatedAt  time.Time
 
 	// Joined fields for display
@@ -99,6 +148,11 @@ type Transaction struct {
 	OriginalAmount   int64
 	OriginalCurrency string
 	ExchangeRate     float64
+
+	// Optional link to an investment/savings asset (used for Transfer transactions)
+	AssetID    int64
+	AssetUnits float64
+	AssetName  string
 
 	// Joined fields for display
 	CategoryName  string

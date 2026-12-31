@@ -13,6 +13,7 @@ import (
 
 	"coins/internal/db"
 	"coins/internal/fx"
+	"coins/internal/market"
 )
 
 // Handler holds dependencies for all HTTP endpoints.
@@ -20,8 +21,10 @@ type Handler struct {
 	store         *db.Store
 	templates     map[string]*template.Template
 	fx            *fx.Converter
+	market        *market.Client
 	allowRegister bool
 	loginLimiter  *loginRateLimiter
+	apiLimiter    *loginRateLimiter
 }
 
 // FlashMessage displays feedback after POST actions (Redirect-After-POST).
@@ -44,8 +47,10 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 	h := &Handler{
 		store:         store,
 		fx:            fx.NewConverter(),
+		market:        market.NewClient(),
 		allowRegister: true,
 		loginLimiter:  newLoginRateLimiter(),
+		apiLimiter:    newLoginRateLimiter(),
 	}
 
 	// Default FuncMap placeholders; per-request currency functions are bound in render().
@@ -76,6 +81,9 @@ func New(store *db.Store, templateFS fs.FS) (*Handler, error) {
 		"tags.html",
 		"settings.html",
 		"settings_currencies.html",
+		"settings_shortcuts.html",
+		"assets.html",
+		"asset_detail.html",
 	}
 
 	tmpls := make(map[string]*template.Template, len(pages))
@@ -113,6 +121,11 @@ func (h *Handler) displayCurrency(ctx context.Context) (db.Currency, float64) {
 // SetFXBaseURL overrides the exchange rate API base URL (used in tests).
 func (h *Handler) SetFXBaseURL(baseURL string) {
 	h.fx.BaseURL = baseURL
+}
+
+// SetMarketBaseURL overrides the Yahoo Finance API base URL (used in tests).
+func (h *Handler) SetMarketBaseURL(baseURL string) {
+	h.market.BaseURL = baseURL
 }
 
 // SetAllowRegister enables or disables new user registration on /register.
@@ -155,6 +168,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.HandleFunc("POST /register", h.HandleRegister)
 	mux.HandleFunc("POST /logout", h.HandleLogout)
 
+	// Token-authenticated API routes (e.g. iOS Shortcuts / Apple Pay)
+	mux.HandleFunc("POST /api/v1/transactions", h.HandleAPICreateTransaction)
+
 	// Protected application routes
 	mux.HandleFunc("GET /{$}", h.requireAuth(h.HandleOverview))
 	mux.HandleFunc("GET /add", h.requireAuth(h.HandleNewTransaction))
@@ -164,6 +180,16 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.HandleFunc("GET /transactions/{id}/edit", h.requireAuth(h.HandleEditTransaction))
 	mux.HandleFunc("POST /transactions/{id}/update", h.requireAuth(h.HandleUpdateTransaction))
 	mux.HandleFunc("POST /transactions/{id}/delete", h.requireAuth(h.HandleDeleteTransaction))
+
+	mux.HandleFunc("GET /assets", h.requireAuth(h.HandleAssets))
+	mux.HandleFunc("POST /assets", h.requireAuth(h.HandleCreateAsset))
+	mux.HandleFunc("POST /assets/refresh", h.requireAuth(h.HandleRefreshAllAssets))
+	mux.HandleFunc("GET /assets/{id}", h.requireAuth(h.HandleAssetDetail))
+	mux.HandleFunc("POST /assets/{id}/update", h.requireAuth(h.HandleUpdateAsset))
+	mux.HandleFunc("POST /assets/{id}/value", h.requireAuth(h.HandleRecordManualAssetValue))
+	mux.HandleFunc("POST /assets/{id}/refresh", h.requireAuth(h.HandleRefreshAsset))
+	mux.HandleFunc("POST /assets/{id}/autolink", h.requireAuth(h.HandleAutoLinkAssetTransfers))
+	mux.HandleFunc("POST /assets/{id}/delete", h.requireAuth(h.HandleDeleteAsset))
 
 	mux.HandleFunc("GET /recurring", h.requireAuth(h.HandleRecurring))
 	mux.HandleFunc("POST /recurring", h.requireAuth(h.HandleCreateRecurring))
@@ -181,6 +207,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, staticFS fs.FS) {
 	mux.HandleFunc("POST /tags/{id}/delete", h.requireAuth(h.HandleDeleteTag))
 
 	mux.HandleFunc("GET /settings", h.requireAuth(h.HandleSettings))
+	mux.HandleFunc("GET /settings/shortcuts", h.requireAuth(h.HandleShortcutsSettings))
+	mux.HandleFunc("POST /settings/shortcuts/tokens", h.requireAuth(h.HandleCreateAPIToken))
+	mux.HandleFunc("POST /settings/shortcuts/tokens/{id}/delete", h.requireAuth(h.HandleDeleteAPIToken))
+	mux.HandleFunc("POST /settings/shortcuts/defaults", h.requireAuth(h.HandleSaveShortcutDefaults))
 	mux.HandleFunc("GET /settings/currencies", h.requireAuth(h.HandleCurrenciesSettings))
 	mux.HandleFunc("POST /settings/currency", h.requireAuth(h.HandleSetActiveCurrency))
 	mux.HandleFunc("POST /settings/currencies", h.requireAuth(h.HandleCreateCurrency))

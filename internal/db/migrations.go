@@ -21,6 +21,16 @@ CREATE TABLE IF NOT EXISTS sessions (
 	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS api_tokens (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name TEXT NOT NULL DEFAULT 'iOS Shortcut',
+	token_hash TEXT NOT NULL UNIQUE,
+	token_prefix TEXT NOT NULL DEFAULT '',
+	last_used_at DATETIME,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS categories (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	user_id INTEGER NOT NULL DEFAULT 0,
@@ -105,6 +115,32 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
 	PRIMARY KEY (date, from_currency, to_currency)
 );
 
+CREATE TABLE IF NOT EXISTS assets (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL DEFAULT 0,
+	name TEXT NOT NULL,
+	kind TEXT NOT NULL CHECK(kind IN ('etf', 'crypto', 'manual', 'cash')),
+	ticker TEXT NOT NULL DEFAULT '',
+	currency TEXT NOT NULL DEFAULT 'CZK',
+	color TEXT NOT NULL DEFAULT '#3b82f6',
+	icon TEXT NOT NULL DEFAULT '📈',
+	match_keywords TEXT NOT NULL DEFAULT '',
+	initial_units REAL NOT NULL DEFAULT 0,
+	initial_invested INTEGER NOT NULL DEFAULT 0,
+	initial_date TEXT NOT NULL DEFAULT '',
+	manual_value INTEGER NOT NULL DEFAULT 0,
+	last_price REAL NOT NULL DEFAULT 0,
+	last_price_at DATETIME,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS asset_prices (
+	asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+	date TEXT NOT NULL,
+	price REAL NOT NULL,
+	PRIMARY KEY (asset_id, date)
+);
+
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
 CREATE INDEX IF NOT EXISTS idx_transactions_type_date ON transactions(type, date);
 CREATE INDEX IF NOT EXISTS idx_transactions_category_id ON transactions(category_id);
@@ -112,6 +148,9 @@ CREATE INDEX IF NOT EXISTS idx_transaction_tags_tag_id ON transaction_tags(tag_i
 CREATE INDEX IF NOT EXISTS idx_recurring_rules_due ON recurring_rules(active, next_date);
 CREATE INDEX IF NOT EXISTS idx_recurring_rules_category_id ON recurring_rules(category_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user_id ON api_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_assets_user_id ON assets(user_id);
+CREATE INDEX IF NOT EXISTS idx_asset_prices_asset_date ON asset_prices(asset_id, date);
 `
 
 func (s *Store) migrate() error {
@@ -138,6 +177,9 @@ func (s *Store) migrate() error {
 		{"transactions", "user_id", `ALTER TABLE transactions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`},
 		{"recurring_rules", "user_id", `ALTER TABLE recurring_rules ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`},
 		{"currencies", "rate_to_base", `ALTER TABLE currencies ADD COLUMN rate_to_base REAL NOT NULL DEFAULT 1.0`},
+		{"transactions", "asset_id", `ALTER TABLE transactions ADD COLUMN asset_id INTEGER NOT NULL DEFAULT 0`},
+		{"transactions", "asset_units", `ALTER TABLE transactions ADD COLUMN asset_units REAL NOT NULL DEFAULT 0`},
+		{"recurring_rules", "asset_id", `ALTER TABLE recurring_rules ADD COLUMN asset_id INTEGER NOT NULL DEFAULT 0`},
 		{"transactions", "original_amount", `ALTER TABLE transactions ADD COLUMN original_amount INTEGER NOT NULL DEFAULT 0`},
 		{"transactions", "original_currency", `ALTER TABLE transactions ADD COLUMN original_currency TEXT NOT NULL DEFAULT ''`},
 		{"transactions", "exchange_rate", `ALTER TABLE transactions ADD COLUMN exchange_rate REAL NOT NULL DEFAULT 1.0`},
@@ -189,6 +231,11 @@ func (s *Store) migrate() error {
 
 	// Migrate legacy CHECK(type IN ('expense', 'income')) tables to also allow 'transfer'.
 	if err := s.migrateTransferTypeChecks(); err != nil {
+		return err
+	}
+
+	// Migrate assets table CHECK constraint to also allow 'cash'.
+	if err := s.migrateAssetKindCash(); err != nil {
 		return err
 	}
 	return nil
@@ -243,10 +290,12 @@ func (s *Store) migrateTransferTypeChecks() error {
 			original_amount INTEGER NOT NULL DEFAULT 0,
 			original_currency TEXT NOT NULL DEFAULT '',
 			exchange_rate REAL NOT NULL DEFAULT 1.0,
+			asset_id INTEGER NOT NULL DEFAULT 0,
+			asset_units REAL NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);
-		INSERT INTO transactions_new (id, user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate, created_at)
-		SELECT id, user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate, created_at FROM transactions;
+		INSERT INTO transactions_new (id, user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate, asset_id, asset_units, created_at)
+		SELECT id, user_id, amount, type, category_id, date, note, original_amount, original_currency, exchange_rate, asset_id, asset_units, created_at FROM transactions;
 		DROP TABLE transactions;
 		ALTER TABLE transactions_new RENAME TO transactions;
 		CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
@@ -265,10 +314,11 @@ func (s *Store) migrateTransferTypeChecks() error {
 			end_date TEXT NOT NULL DEFAULT '',
 			note TEXT NOT NULL DEFAULT '',
 			active INTEGER NOT NULL DEFAULT 1,
+			asset_id INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);
-		INSERT INTO recurring_rules_new (id, user_id, amount, type, category_id, frequency, next_date, end_date, note, active, created_at)
-		SELECT id, user_id, amount, type, category_id, frequency, next_date, end_date, note, active, created_at FROM recurring_rules;
+		INSERT INTO recurring_rules_new (id, user_id, amount, type, category_id, frequency, next_date, end_date, note, active, asset_id, created_at)
+		SELECT id, user_id, amount, type, category_id, frequency, next_date, end_date, note, active, asset_id, created_at FROM recurring_rules;
 		DROP TABLE recurring_rules;
 		ALTER TABLE recurring_rules_new RENAME TO recurring_rules;
 		CREATE INDEX IF NOT EXISTS idx_recurring_rules_due ON recurring_rules(active, next_date);
@@ -276,6 +326,58 @@ func (s *Store) migrateTransferTypeChecks() error {
 		CREATE INDEX IF NOT EXISTS idx_recurring_rules_user_due ON recurring_rules(user_id, active, next_date);
 	`); err != nil {
 		return fmt.Errorf("migrate transfer type checks: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (s *Store) migrateAssetKindCash() error {
+	var assetSQL string
+	if err := s.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'assets'`).Scan(&assetSQL); err != nil {
+		return nil
+	}
+	if strings.Contains(strings.ToLower(assetSQL), "'cash'") {
+		return nil
+	}
+
+	if _, err := s.db.Exec(`PRAGMA foreign_keys = OFF;`); err != nil {
+		return fmt.Errorf("disable fk for asset cash migration: %w", err)
+	}
+	defer func() {
+		_, _ = s.db.Exec(`PRAGMA foreign_keys = ON;`)
+	}()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin asset cash migration tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`
+		CREATE TABLE assets_new (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL DEFAULT 0,
+			name TEXT NOT NULL,
+			kind TEXT NOT NULL CHECK(kind IN ('etf', 'crypto', 'manual', 'cash')),
+			ticker TEXT NOT NULL DEFAULT '',
+			currency TEXT NOT NULL DEFAULT 'CZK',
+			color TEXT NOT NULL DEFAULT '#3b82f6',
+			icon TEXT NOT NULL DEFAULT '📈',
+			match_keywords TEXT NOT NULL DEFAULT '',
+			initial_units REAL NOT NULL DEFAULT 0,
+			initial_invested INTEGER NOT NULL DEFAULT 0,
+			initial_date TEXT NOT NULL DEFAULT '',
+			manual_value INTEGER NOT NULL DEFAULT 0,
+			last_price REAL NOT NULL DEFAULT 0,
+			last_price_at DATETIME,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+		INSERT INTO assets_new (id, user_id, name, kind, ticker, currency, color, icon, match_keywords, initial_units, initial_invested, initial_date, manual_value, last_price, last_price_at, created_at)
+		SELECT id, user_id, name, kind, ticker, currency, color, icon, match_keywords, initial_units, initial_invested, initial_date, manual_value, last_price, last_price_at, created_at FROM assets;
+		DROP TABLE assets;
+		ALTER TABLE assets_new RENAME TO assets;
+		CREATE INDEX IF NOT EXISTS idx_assets_user_id ON assets(user_id);
+	`); err != nil {
+		return fmt.Errorf("migrate assets cash kind: %w", err)
 	}
 	return tx.Commit()
 }
