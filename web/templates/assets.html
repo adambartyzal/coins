@@ -34,9 +34,8 @@
 </section>
 
 {{if .Assets}}
-<div class="charts-grid">
-	<section class="card">
-		<div class="card-header">
+<section class="card">
+	<div class="card-header">
 			<div>
 				<h2 class="card-title">Portfolio Value vs. Invested</h2>
 				<span class="card-subtitle">Solid line: value · Dashed line: invested</span>
@@ -119,11 +118,10 @@
 			{{end}}
 		</div>
 		{{end}}
-		{{else}}
-		<p class="text-muted" style="font-size:0.9rem;">No valued assets yet.</p>
-		{{end}}
-	</section>
-</div>
+	{{else}}
+	<p class="text-muted" style="font-size:0.9rem;">No valued assets yet.</p>
+	{{end}}
+</section>
 
 <section class="card">
 	<div class="card-header">

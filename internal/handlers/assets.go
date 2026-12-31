@@ -367,34 +367,65 @@ func (c computedAsset) stateOnDate(date string) (valueCZK float64, investedCZK f
 		v := float64(val) / 100.0
 		return v, v
 	}
+
 	investedCZK = float64(a.InitialInvested) / 100.0
 	units := a.InitialUnits
+	manualDelta := 0.0
+
+	txUnits := func(tr db.Transaction, amt float64) float64 {
+		if tr.AssetUnits > 0 {
+			return tr.AssetUnits
+		}
+		p := priceOnOrBefore(c.prices, tr.Date)
+		if p <= 0 {
+			p = a.LastPrice
+		}
+		if p > 0 && c.fxRate > 0 {
+			return amt / (p * c.fxRate)
+		}
+		return 0
+	}
 
 	for _, tr := range c.txs {
+		isIn := db.IsTransferIn(tr.CategoryName)
+		amt := float64(tr.Amount) / 100.0
+
+		if a.InitialDate != "" && date < a.InitialDate {
+			// Walk backwards from baseline: undo transfers that happened between (date, initial_date].
+			if tr.Date > date && tr.Date <= a.InitialDate {
+				if isIn {
+					investedCZK += amt
+					manualDelta += amt
+					if a.Kind != db.AssetKindManual {
+						units += txUnits(tr, amt)
+					}
+				} else {
+					investedCZK -= amt
+					manualDelta -= amt
+					if a.Kind != db.AssetKindManual {
+						units -= txUnits(tr, amt)
+					}
+				}
+			}
+			continue
+		}
+
+		// Forward from baseline (or from zero when no baseline date is set).
 		if tr.Date > date {
 			break
 		}
 		if a.InitialDate != "" && tr.Date <= a.InitialDate {
 			continue
 		}
-		isIn := db.IsTransferIn(tr.CategoryName)
-		amt := float64(tr.Amount) / 100.0
 		if isIn {
 			investedCZK -= amt
+			manualDelta -= amt
 		} else {
 			investedCZK += amt
+			manualDelta += amt
 		}
 		if a.Kind != db.AssetKindManual {
-			u := tr.AssetUnits
-			if u == 0 {
-				p := priceOnOrBefore(c.prices, tr.Date)
-				if p <= 0 {
-					p = a.LastPrice
-				}
-				if p > 0 && c.fxRate > 0 {
-					u = amt / (p * c.fxRate)
-				}
-			}
+			u := txUnits(tr, amt)
 			if isIn {
 				units -= u
 			} else {
@@ -408,17 +439,18 @@ func (c computedAsset) stateOnDate(date string) (valueCZK float64, investedCZK f
 
 	if a.Kind == db.AssetKindManual {
 		if len(c.prices) > 0 {
-			// Use last manual snapshot on or before date; if none before date, use investedCZK.
 			idx := sort.Search(len(c.prices), func(i int) bool {
 				return c.prices[i].Date > date
 			}) - 1
 			if idx >= 0 {
 				valueCZK = c.prices[idx].Price
+			} else if a.ManualValue > 0 && a.InitialDate != "" && date < a.InitialDate {
+				valueCZK = math.Max(0, float64(a.ManualValue)/100.0+manualDelta)
 			} else {
 				valueCZK = math.Max(0, investedCZK)
 			}
-		} else if a.ManualValue > 0 && (a.InitialDate == "" || date >= a.InitialDate) {
-			valueCZK = float64(a.ManualValue) / 100.0
+		} else if a.ManualValue > 0 {
+			valueCZK = math.Max(0, float64(a.ManualValue)/100.0+manualDelta)
 		} else {
 			valueCZK = math.Max(0, investedCZK)
 		}
@@ -563,6 +595,27 @@ func buildSVGLineChart(dates []string, values []float64, invested []float64, uni
 	toX := func(i int) float64 {
 		return leftPad + (float64(i)/float64(len(dates)-1))*plotW
 	}
+	// Use true calendar-time X positioning when dates parse as YYYY-MM-DD.
+	parsedTimes := make([]int64, len(dates))
+	allParsed := true
+	for i, d := range dates {
+		if t, err := time.Parse("2006-01-02", d); err == nil {
+			parsedTimes[i] = t.Unix()
+		} else {
+			allParsed = false
+			break
+		}
+	}
+	midLabel := dates[len(dates)/2]
+	if allParsed && parsedTimes[len(parsedTimes)-1] > parsedTimes[0] {
+		minT := float64(parsedTimes[0])
+		spanT := float64(parsedTimes[len(parsedTimes)-1] - parsedTimes[0])
+		toX = func(i int) float64 {
+			return leftPad + ((float64(parsedTimes[i])-minT)/spanT)*plotW
+		}
+		midUnix := parsedTimes[0] + (parsedTimes[len(parsedTimes)-1]-parsedTimes[0])/2
+		midLabel = time.Unix(midUnix, 0).UTC().Format("2006-01-02")
+	}
 	toY := func(v float64) float64 {
 		return topPad + plotH - ((v-minV)/(maxV-minV))*plotH
 	}
@@ -622,7 +675,7 @@ func buildSVGLineChart(dates []string, values []float64, invested []float64, uni
 		Points:         pts,
 		GridLines:      gridLines,
 		StartLabel:     dates[0],
-		MidLabel:       dates[len(dates)/2],
+		MidLabel:       midLabel,
 		EndLabel:       dates[len(dates)-1],
 		LatestLabel:    formatCompactNumber(lastVal, unit),
 		ChangePctLabel: changeLabel,
@@ -712,6 +765,18 @@ func (h *Handler) HandleAssets(w http.ResponseWriter, r *http.Request) {
 
 	// Build combined portfolio SVG time-series chart.
 	fromDate := rangeStartDate(rangeKey)
+	earliestMarketDate := ""
+	for _, c := range computed {
+		if c.summary.Asset.Kind == db.AssetKindManual || c.summary.Asset.Kind == db.AssetKindCash {
+			continue
+		}
+		for _, p := range c.prices {
+			if earliestMarketDate == "" || p.Date < earliestMarketDate {
+				earliestMarketDate = p.Date
+			}
+		}
+	}
+
 	dateSet := make(map[string]struct{})
 	for _, c := range computed {
 		for _, p := range c.prices {
@@ -720,6 +785,14 @@ func (h *Handler) HandleAssets(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, tr := range c.txs {
+			// Skip pre-baseline transfers (already folded into initial_units / initial_invested).
+			if c.summary.Asset.InitialDate != "" && tr.Date <= c.summary.Asset.InitialDate {
+				continue
+			}
+			// Don't stretch portfolio chart before earliest market price history when range is "all".
+			if fromDate == "" && earliestMarketDate != "" && tr.Date < earliestMarketDate {
+				continue
+			}
 			if fromDate == "" || tr.Date >= fromDate {
 				dateSet[tr.Date] = struct{}{}
 			}
@@ -861,7 +934,7 @@ func (h *Handler) HandleCreateAsset(w http.ResponseWriter, r *http.Request) {
 
 	// Immediately fetch initial price history for market assets (best-effort).
 	if a.Kind != db.AssetKindManual && a.Ticker != "" {
-		_, _ = h.market.RefreshAsset(r.Context(), h.store, a, "1y")
+		_, _ = h.market.RefreshAsset(r.Context(), h.store, a, "5y")
 	}
 
 	redirectMsg(w, r, "/assets/"+strconv.FormatInt(id, 10), "Asset "+a.Name+" added.")
@@ -881,7 +954,7 @@ func (h *Handler) HandleRefreshAllAssets(w http.ResponseWriter, r *http.Request)
 		if a.Kind == db.AssetKindManual || a.Ticker == "" {
 			continue
 		}
-		if _, err := h.market.RefreshAsset(ctx, h.store, a, "1y"); err != nil {
+		if _, err := h.market.RefreshAsset(ctx, h.store, a, "5y"); err != nil {
 			failed++
 		} else {
 			refreshed++
@@ -1129,7 +1202,7 @@ func (h *Handler) HandleRefreshAsset(w http.ResponseWriter, r *http.Request) {
 		redirectErr(w, r, "/assets", "Asset not found.")
 		return
 	}
-	if _, err := h.market.RefreshAsset(r.Context(), h.store, a, "1y"); err != nil {
+	if _, err := h.market.RefreshAsset(r.Context(), h.store, a, "5y"); err != nil {
 		redirectErr(w, r, detailURL, "Price refresh failed: "+err.Error())
 		return
 	}

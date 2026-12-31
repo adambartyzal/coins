@@ -215,5 +215,5 @@ func (c *Client) RefreshIfStale(ctx context.Context, store *db.Store, a db.Asset
 	if a.LastPrice > 0 && a.LastPriceAt != nil && time.Since(*a.LastPriceAt) < maxAge {
 		return a, nil
 	}
-	return c.RefreshAsset(ctx, store, a, "1y")
+	return c.RefreshAsset(ctx, store, a, "5y")
 }
